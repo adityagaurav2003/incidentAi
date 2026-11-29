@@ -1,0 +1,12 @@
+{"query":"ERROR psycopg.OperationalError: connection timed out","expected_source":"postgresql_connection_timeouts.md"}
+{"query":"ERROR InvalidTokenError: token has expired; HTTP 401 unauthorized","expected_source":"jwt_authentication_errors.md"}
+{"query":"HTTP 504 Gateway Timeout: upstream request timed out","expected_source":"api_gateway_timeouts.md"}
+{"query":"FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory; OOMKilled","expected_source":"node_memory_oom.md"}
+{"query":"WARN high CPU event loop blocked; event loop lag 3000ms","expected_source":"high_cpu_event_loop.md"}
+{"query":"ERROR Redis ECONNREFUSED 127.0.0.1:6379","expected_source":"redis_connection_failures.md"}
+{"query":"ERROR RabbitMQ PRECONDITION_FAILED unknown delivery tag; consumer cancelled","expected_source":"rabbitmq_consumer_failures.md"}
+{"query":"ERROR deadlock detected SQLSTATE 40P01","expected_source":"sql_deadlocks.md"}
+{"query":"ERROR container exited with code 1; exec format error; CrashLoop","expected_source":"docker_container_crashes.md"}
+{"query":"HTTP 429 Too Many Requests; rate limit exceeded; Retry-After: 30","expected_source":"http_429_rate_limiting.md"}
+{"query":"TLS certificate validation failed in custom payment library","expected_source":null}
+{"query":"Unexpected image rendering artifacts in custom shader","expected_source":null}

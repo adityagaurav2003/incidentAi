@@ -1,0 +1,46 @@
+name: IncidentAI CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: incidentai_test
+          POSTGRES_PASSWORD: isolated-test-password
+          POSTGRES_DB: incidentai_test
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U incidentai_test -d incidentai_test"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgresql+psycopg://incidentai_test:isolated-test-password@127.0.0.1:55432/incidentai_test
+      TEST_DATABASE_URL: postgresql+psycopg://incidentai_test:isolated-test-password@127.0.0.1:55432/incidentai_test
+      JWT_SECRET: ci-only-synthetic-signing-key-at-least-32-characters
+      REGISTRATION_INVITE_CODE: ci-only-synthetic-invite-code
+      DEMO_MODE: "true"
+      LANGSMITH_TRACING: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: pip install -r requirements-dev.txt
+      - run: python -m alembic upgrade head
+      - run: python -m alembic check
+      - run: python -m pytest -q --junitxml=artifacts/pytest.xml
+      - run: python scripts/verify_ocr.py
+      - run: python scripts/seed_runbooks.py
+      - run: python evaluation/run_eval.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-results
+          path: |
+            artifacts/pytest.xml
+            evaluation/results.json

@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: incidentai
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_ENABLED
+        value: "false"
+      - key: DEMO_MODE
+        value: "true"
+      - key: LANGSMITH_TRACING
+        value: "false"
+      - key: WEB_SEARCH_ENABLED
+        value: "false"

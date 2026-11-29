@@ -1,0 +1,27 @@
+{
+  "mode": "demo_lexical",
+  "recall_at_3": 1.0,
+  "hits": 10,
+  "labeled_examples": 10,
+  "misses": [],
+  "unmatched_examples": [
+    {
+      "query": "TLS certificate validation failed in custom payment library",
+      "top_score": 0.25,
+      "sources": [
+        "node_memory_oom.md",
+        "rabbitmq_consumer_failures.md",
+        "redis_connection_failures.md"
+      ]
+    },
+    {
+      "query": "Unexpected image rendering artifacts in custom shader",
+      "top_score": 0.2857142857142857,
+      "sources": [
+        "docker_container_crashes.md",
+        "api_gateway_timeouts.md",
+        "high_cpu_event_loop.md"
+      ]
+    }
+  ]
+}
