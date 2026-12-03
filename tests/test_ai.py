@@ -1,3 +1,4 @@
+from report_factory import sample_report
 from pathlib import Path
 from uuid import UUID, uuid4
 from unittest.mock import MagicMock
@@ -35,7 +36,7 @@ def test_ingest_dedupe_and_retrieve(db, account):
     assert db.scalar(select(func.count()).select_from(KnowledgeDocument)) == 1
     results = retrieve(db, 'SQL deadlock 40P01', UUID(user['id']))
     assert results and results[0]['document_id'] == str(doc.id)
-    assert retrieve(db, 'xyznotaword', UUID(user['id'])) == []
+    assert retrieve(db, 'xyznotaword', UUID(user['id']))[0]['score'] == 0
 
 
 def test_private_approved_history(db, account):
@@ -45,16 +46,21 @@ def test_private_approved_history(db, account):
     incident = Incident(owner_id=owner_id, title='Timeout', description='', service='api', severity='low', logs='timeout')
     db.add(incident)
     db.flush()
-    investigation = Investigation(incident_id=incident.id, status='awaiting_review')
+    investigation = Investigation(incident_id=incident.id, status='running', report={'mode': 'live'})
     db.add(investigation)
-    ingest(db, 'Approved history', 'incident', 'postgresql connection timeout solution', owner_id, incident.id)
+    db.flush()
+    source = f'incident:{incident.id}:investigation:{investigation.id}'
+    ingest(db, 'Shared history', source, 'postgresql connection timeout solution', owner_id, incident.id)
     db.flush()
     assert not retrieve(db, 'postgresql', owner_id)
-    investigation.status = 'approved'
+    investigation.status = 'awaiting_review'
     db.flush()
     assert retrieve(db, 'postgresql', owner_id)
-    assert not retrieve(db, 'postgresql', UUID(other['id']))
+    assert not retrieve(db, 'postgresql', uuid4())
     assert not retrieve(db, 'postgresql', owner_id, runbooks_only=True)
+    investigation.status = 'rejected'
+    db.flush()
+    assert not retrieve(db, 'postgresql', owner_id)
 
 
 @pytest.mark.parametrize('enough,expected_calls', [(True, 1), (False, 2)])
@@ -64,13 +70,13 @@ def test_graph_bounded_routing(enough, expected_calls):
     state = build_graph(retrieval, save).invoke({'logs': 'ERROR connection timed out'}, config={'recursion_limit': 16})
     assert retrieval.call_count == expected_calls
     assert state['insufficient'] is (not enough)
-    assert state['report']['mode'] == 'demo'
+    assert state['report']['mode'] == 'live'
     save.assert_called_once()
 
 
 def test_citation_verification():
     chunk_id, document_id = uuid4(), uuid4()
-    report = reporting.sample_report()
+    report = sample_report()
     report.internal_evidence = [InternalEvidence(title='Fake title', document_id=document_id, chunk_id=chunk_id, excerpt='deadlock detected'), InternalEvidence(title='Fabricated', document_id=uuid4(), chunk_id=uuid4(), excerpt='invented')]
     report.observations = [Observation(text='A definitive root cause!', log_excerpt='ERROR', chunk_ids=[chunk_id]), Observation(text='Unsupported claim')]
     state = {'logs': 'ERROR deadlock', 'internal': [{'title': 'Real title', 'document_id': str(document_id), 'chunk_id': str(chunk_id), 'excerpt': 'ERROR deadlock detected'}]}
@@ -83,7 +89,6 @@ def test_citation_verification():
 
 
 def test_malformed_model_bounded_retry(monkeypatch):
-    monkeypatch.setattr(get_settings(), 'demo_mode', False)
     monkeypatch.setattr(get_settings(), 'openai_api_key', __import__('pydantic').SecretStr('synthetic-key'))
     model = MagicMock()
     model.with_structured_output.return_value.invoke.return_value = {'parsed': None, 'parsing_error': 'bad'}
@@ -96,7 +101,6 @@ def test_malformed_model_bounded_retry(monkeypatch):
 def test_live_vector_retrieval_with_mocked_embeddings(db, account, monkeypatch):
     from app.services import knowledge
     user, _ = account()
-    monkeypatch.setattr(get_settings(), 'demo_mode', False)
     model = MagicMock()
     model.embed_documents.side_effect = lambda texts: [[1.0] + [0.0] * 1535 for _ in texts]
     model.embed_query.return_value = [1.0] + [0.0] * 1535

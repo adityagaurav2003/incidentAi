@@ -1,3 +1,19 @@
+# Shared workspace cleanup — 3 December 2026
+
+MCP and authentication code, dependencies and runtime configuration have been removed. Migration 0003 drops credential columns and preserves internal owner IDs, incidents and reports. LangSmith is enabled in configuration and activates once LANGSMITH_API_KEY is supplied. Retrieval evaluation remains explicitly invoked; it writes measured Recall@3 and unmatched-query diagnostics and can trace numeric metrics to LangSmith.
+
+Verification: 75 tests passed with mocked paid providers on isolated PostgreSQL, including migration, shared history, deletion cascades, report review, retrieval evaluation output and trace redaction. Live LangSmith delivery, paid evaluation results and remote redeployment require credentials and are not claimed verified.
+
+---
+
+# Live portfolio update — 3 December 2026
+
+The current app uses live OpenAI analysis only. Older demo-mode notes below describe historical work. Shared completed live reports are automatically indexed before review; rejection excludes them. OpenAI Responses web search replaces Tavily and uses the same server-side key. Defaults: gpt-4.1-mini, 1200 report output tokens, 8000 log context characters, one bounded search request, five starts/revisions per workspace per UTC day. Render configuration and local ignored settings now use this path.
+
+Verification: 97 tests passed in Docker with paid providers mocked and an isolated PostgreSQL test database. No paid provider call or remote Render deployment was performed. The local Windows virtual environment points to a missing Python installation, so verification used the existing Docker Python environment. Add OPENAI_API_KEY before rebuilding/redeploying.
+
+---
+
 # IncidentAI progress
 
 ## Configuration cleanup — 30 November 2026

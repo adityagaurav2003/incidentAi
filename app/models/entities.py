@@ -15,11 +15,7 @@ class CreatedAt:
 
 class User(CreatedAt, Base):
     __tablename__ = 'users'
-    __table_args__ = (CheckConstraint("role IN ('user', 'admin')", name='ck_users_role'),)
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    email: Mapped[str] = mapped_column(String(254), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
-    role: Mapped[str] = mapped_column(String(20), default='user', server_default='user')
 
 
 class Incident(CreatedAt, Base):

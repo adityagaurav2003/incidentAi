@@ -19,10 +19,6 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-incidentai}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-incidentai}
-      AUTH_ENABLED: ${AUTH_ENABLED:-false}
-      JWT_SECRET: ${JWT_SECRET:-}
-      REGISTRATION_INVITE_CODE: ${REGISTRATION_INVITE_CODE:-}
-      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:

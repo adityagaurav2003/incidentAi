@@ -48,7 +48,7 @@ def build_graph(retrieve, save, web_search=None):
             return 'investigate_root_cause'
         if not state['retried']:
             return 'retry_internal_retrieval'
-        if web_search and state.get('allow_external_search') and get_settings().web_search_enabled and not get_settings().demo_mode:
+        if web_search and state.get('allow_external_search') and get_settings().web_search_enabled:
             return 'search_external_documentation'
         return 'investigate_root_cause'
 

@@ -23,6 +23,12 @@ def get_incident(db: Session, owner_id: UUID, incident_id: UUID) -> Incident:
     return incident
 
 
+def delete_incident(db: Session, owner_id: UUID, incident_id: UUID) -> None:
+    incident = get_incident(db, owner_id, incident_id)
+    db.delete(incident)
+    db.commit()
+
+
 def list_incidents(db: Session, owner_id: UUID, limit: int, offset: int, severity: Severity | None, status: InvestigationStatus | None) -> IncidentPage:
     filters = [Incident.owner_id == owner_id]
     if severity:

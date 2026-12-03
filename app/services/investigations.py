@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.db.session import get_engine
 from app.models import Incident, Investigation, User
 from app.services.incidents import get_incident
-from app.services.knowledge import retrieve
+from app.services.knowledge import retrieve, index_investigation
 from app.services.web_search import search
 
 logger = logging.getLogger(__name__)
@@ -36,8 +36,6 @@ def owned(db: Session, owner_id: UUID, investigation_id: UUID, lock=False) -> In
 def enforce_quota(db: Session, owner_id: UUID):
     # Serialize all starts/revisions per user to prevent concurrent quota bypass.
     db.execute(select(User).where(User.id == owner_id).with_for_update())
-    if not get_settings().auth_enabled and get_settings().demo_mode:
-        return  # Free precomputed interview demos can be repeated without a daily cap.
     today = datetime.now(timezone.utc).date().isoformat()
     histories = db.scalars(select(Investigation.status_history).join(Incident).where(Incident.owner_id == owner_id)).all()
     count = sum(1 for history in histories for event in history if event['status'] == 'pending' and event['at'].startswith(today))
@@ -76,6 +74,7 @@ def run(investigation_id: UUID, session_factory=None):
             def save(report):
                 item.report = report
                 transition(item, 'awaiting_review')
+                index_investigation(db, incident, item)
                 db.commit()
             graph = build_graph(lambda query: retrieve(db, query, incident.owner_id), save, search)
             with investigation_tracing(str(item.id)):

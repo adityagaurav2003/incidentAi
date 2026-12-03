@@ -3,36 +3,11 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 
 class InputModel(BaseModel):
     model_config = ConfigDict(extra='forbid')
-
-
-class RegisterRequest(InputModel):
-    email: EmailStr = Field(max_length=254)
-    password: str = Field(min_length=12, max_length=128)
-    invite_code: str = Field(min_length=1, max_length=256)
-
-
-class LoginRequest(InputModel):
-    email: EmailStr = Field(max_length=254)
-    password: str = Field(min_length=1, max_length=128)
-
-
-class UserResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: UUID
-    email: str
-    role: str
-    created_at: datetime
-
-
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = 'bearer'
-    expires_in: int
 
 
 class Severity(StrEnum):

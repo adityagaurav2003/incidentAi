@@ -1,12 +1,13 @@
-"""Shared RAG service. Public runbooks and owner-scoped approved history only."""
+"""Shared RAG service. Public runbooks and owner-scoped completed live history."""
 import hashlib
+import json
 import re
 import unicodedata
 from pathlib import Path
 from uuid import UUID
 
 from langchain_openai import OpenAIEmbeddings
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, String, cast
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -36,18 +37,18 @@ def ingest(db: Session, title: str, source: str, content: str, owner_id: UUID | 
     if not content:
         raise ValueError('Document is empty')
     # Owner is part of the hash: private histories cannot collide across tenants.
-    namespace = f'{owner_id}:{incident_id}' if owner_id else str(owner_id)
+    namespace = f'{owner_id}:{incident_id}:{source}' if owner_id else str(owner_id)
     digest = hashlib.sha256(f'{namespace}:{content}'.encode()).hexdigest()
     existing = db.scalar(select(KnowledgeDocument).where(KnowledgeDocument.content_hash == digest))
     if existing:
-        # A demo seed may later be upgraded to real vectors without duplicating text.
+        # Fill missing vectors without duplicating text.
         missing = db.scalars(select(DocumentChunk).where(DocumentChunk.document_id == existing.id, DocumentChunk.embedding.is_(None))).all()
-        if missing and not get_settings().demo_mode:
+        if missing:
             for chunk, vector in zip(missing, embeddings().embed_documents([c.content for c in missing]), strict=True):
                 chunk.embedding = vector
         return existing
     texts = chunks(content)
-    vectors = [None] * len(texts) if get_settings().demo_mode else embeddings().embed_documents(texts)
+    vectors = embeddings().embed_documents(texts)
     document = KnowledgeDocument(title=title, source=source, content_hash=digest, owner_id=owner_id, incident_id=incident_id)
     db.add(document)
     db.flush()
@@ -69,26 +70,34 @@ def retrieve(db: Session, query: str, owner_id: UUID, k: int | None = None, runb
     if k < 1:
         raise ValueError('k must be between 1 and 5')
     visibility = KnowledgeDocument.owner_id.is_(None) if runbooks_only else or_(KnowledgeDocument.owner_id.is_(None), KnowledgeDocument.owner_id == owner_id)
-    # Recheck approval at retrieval time as a defense against stale indexed history.
-    approved_history = select(Investigation.id).where(Investigation.incident_id == KnowledgeDocument.incident_id, Investigation.status == 'approved')
-    if not s.demo_mode:
-        approved_history = approved_history.where(Investigation.report['mode'].astext == 'live')
-    approved = or_(KnowledgeDocument.incident_id.is_(None), approved_history.exists())
-    statement = select(DocumentChunk, KnowledgeDocument).join(KnowledgeDocument).where(visibility, approved)
-    if not s.demo_mode:
-        statement = statement.where(~KnowledgeDocument.source.like('demo-incident:%'))
-    if s.demo_mode:
-        terms = set(re.findall(r'[a-z0-9]+', query.lower()))
-        scored = []
-        for chunk, document in db.execute(statement):
-            words = set(re.findall(r'[a-z0-9]+', chunk.content.lower()))
-            score = len(terms & words) / max(1, len(terms))
-            if score:
-                scored.append((score, chunk, document))
-        rows = sorted(scored, key=lambda x: x[0], reverse=True)[:k]
-    else:
-        vector = embeddings().embed_query(query[:2000])
-        distance = DocumentChunk.embedding.cosine_distance(vector)
-        result = db.execute(statement.add_columns(distance.label('distance')).where(DocumentChunk.embedding.is_not(None)).order_by(distance).limit(k))
-        rows = [(max(0.0, 1 - float(d)), c, doc) for c, doc, d in result]
+    usable_history = select(Investigation.id).where(
+        Investigation.incident_id == KnowledgeDocument.incident_id,
+        Investigation.status.in_(['awaiting_review', 'approved']),
+        Investigation.report['mode'].astext == 'live',
+        KnowledgeDocument.source == ('incident:' + cast(Investigation.incident_id, String)
+                                     + ':investigation:' + cast(Investigation.id, String)),
+    )
+    usable = or_(KnowledgeDocument.incident_id.is_(None), usable_history.exists())
+    statement = select(DocumentChunk, KnowledgeDocument).join(KnowledgeDocument).where(
+        visibility, usable, ~KnowledgeDocument.source.like('demo-incident:%'))
+    vector = embeddings().embed_query(query[:2000])
+    distance = DocumentChunk.embedding.cosine_distance(vector)
+    result = db.execute(statement.add_columns(distance.label('distance')).where(DocumentChunk.embedding.is_not(None)).order_by(distance).limit(k))
+    rows = [(max(0.0, 1 - float(d)), c, doc) for c, doc, d in result]
     return [{'title': d.title, 'document_id': str(d.id), 'chunk_id': str(c.id), 'excerpt': c.content, 'score': score} for score, c, d in rows]
+
+
+def index_investigation(db, incident, investigation):
+    """Replace this investigation's index on revision; reports remain human-reviewable."""
+    source = f'incident:{incident.id}:investigation:{investigation.id}'
+    content = (f'Investigation for {incident.service}: {incident.title}\nLogs: {incident.logs[:4000]}\n'
+               + json.dumps(investigation.report, ensure_ascii=False))
+    namespace = f'{incident.owner_id}:{incident.id}:{source}'
+    digest = hashlib.sha256(f'{namespace}:{normalize(content)}'.encode()).hexdigest()
+    existing = db.scalar(select(KnowledgeDocument).where(KnowledgeDocument.source == source))
+    if existing and existing.content_hash == digest:
+        return existing
+    if existing:
+        db.delete(existing)
+        db.flush()
+    return ingest(db, incident.title, source, content, incident.owner_id, incident.id)

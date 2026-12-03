@@ -1,3 +1,4 @@
+from report_factory import sample_report
 from uuid import UUID
 from unittest.mock import MagicMock
 
@@ -11,20 +12,7 @@ from app.models import Investigation
 from app.services import investigations
 
 
-def test_auth_rate_limit(client, monkeypatch):
-    monkeypatch.setattr(get_settings(), 'auth_requests_per_minute', 2)
-    payload = {'email': 'absent@example.com', 'password': 'bad'}
-    assert client.post('/api/v1/auth/login', json=payload).status_code == 401
-    assert client.post('/api/v1/auth/login', json=payload).status_code == 401
-    response = client.post('/api/v1/auth/login', json=payload)
-    assert response.status_code == 429 and response.headers['Retry-After'] == '60'
-
-
 def test_body_limit_including_without_content_length(client):
-    response = client.post('/api/v1/auth/login', content=b'x' * 16385)
-    assert response.status_code == 413
-    response = client.post('/api/v1/auth/login', content=iter([b'x' * 8192, b'x' * 8193]))
-    assert response.status_code == 413
     response = client.post('/api/v1/incidents', content=b'x' * (6 * 1024 * 1024 + 1))
     assert response.status_code == 413
 
@@ -46,20 +34,13 @@ def test_daily_quota_and_user_isolation(client, account, monkeypatch):
         assert start(headers).status_code == 202
     assert start(headers).status_code == 429
     _, other = account('other@example.com')
-    assert start(other).status_code == 202
-
-
-def test_demo_never_calls_paid_providers(monkeypatch):
-    monkeypatch.setattr(reporting, 'ChatOpenAI', MagicMock(side_effect=AssertionError('Paid model must not run')))
-    result = build_graph(lambda query: [], lambda report: None, MagicMock(side_effect=AssertionError('Web search must not run'))).invoke({'logs': 'ERROR JWT expired', 'allow_external_search': True})
-    assert result['report']['mode'] == 'demo'
+    assert start(other).status_code == 429
 
 
 def test_live_model_success_with_mock(monkeypatch):
-    monkeypatch.setattr(get_settings(), 'demo_mode', False)
     monkeypatch.setattr(get_settings(), 'openai_api_key', SecretStr('synthetic-key'))
     model = MagicMock()
-    model.with_structured_output.return_value.invoke.return_value = {'parsed': reporting.sample_report(), 'parsing_error': None, 'raw': MagicMock(usage_metadata={'input_tokens': 15, 'output_tokens': 10, 'total_tokens': 25})}
+    model.with_structured_output.return_value.invoke.return_value = {'parsed': sample_report(), 'parsing_error': None, 'raw': MagicMock(usage_metadata={'input_tokens': 15, 'output_tokens': 10, 'total_tokens': 25})}
     monkeypatch.setattr(reporting, 'ChatOpenAI', MagicMock(return_value=model))
     result = reporting.generate({'logs': 'ERROR synthetic'})
     assert result.mode == 'live'
@@ -68,11 +49,12 @@ def test_live_model_success_with_mock(monkeypatch):
 
 def test_live_pipeline_and_approved_history(client, db, account, worker, monkeypatch):
     from app.services import knowledge
+    from app.ai import workflow
+    monkeypatch.setattr(workflow, 'generate', reporting.generate)
     from app.models import DocumentChunk, KnowledgeDocument
     from app.schemas.investigation import InternalEvidence, Observation
     from sqlalchemy import select
     user, headers = account()
-    monkeypatch.setattr(get_settings(), 'demo_mode', False)
     monkeypatch.setattr(get_settings(), 'openai_api_key', SecretStr('synthetic-key'))
     embeddings = MagicMock()
     embeddings.embed_documents.side_effect = lambda texts: [[1.0] + [0.0] * 1535 for text in texts]
@@ -80,7 +62,7 @@ def test_live_pipeline_and_approved_history(client, db, account, worker, monkeyp
     monkeypatch.setattr(knowledge, 'embeddings', lambda: embeddings)
     document = knowledge.ingest(db, 'Timeout runbook', 'test-runbook', 'ERROR connection timed out. Check connection pool metrics.')
     chunk = db.scalar(select(DocumentChunk).where(DocumentChunk.document_id == document.id))
-    report = reporting.sample_report()
+    report = sample_report()
     report.observations = [Observation(text='Observed timeout', log_excerpt='ERROR connection timed out', chunk_ids=[chunk.id])]
     report.internal_evidence = [InternalEvidence(title=document.title, document_id=document.id, chunk_id=chunk.id, excerpt='Check connection pool metrics.')]
     model = MagicMock()
@@ -109,7 +91,6 @@ def test_demo_history_excluded_from_live_vector_search(db, account, monkeypatch)
     db.add(incident)
     db.flush()
     db.add(Investigation(incident_id=incident.id, status='approved'))
-    monkeypatch.setattr(get_settings(), 'demo_mode', False)
     embeddings = MagicMock()
     embeddings.embed_documents.return_value = [[1.0] + [0.0] * 1535]
     embeddings.embed_query.return_value = [1.0] + [0.0] * 1535
@@ -134,12 +115,3 @@ def test_enabled_langsmith_sdk_emits_redacted_graph_traces(monkeypatch):
     assert all(not run.get('inputs') and not run.get('outputs') for run in emitted)
     assert any(run.get('extra', {}).get('metadata', {}).get('investigation_id') == 'synthetic-id' for run in emitted)
     client.close(timeout=1)
-
-
-@pytest.mark.parametrize('field,value', [('jwt_secret', 'short'), ('registration_invite_code', 'replace-with-invite')])
-def test_secret_configuration_guards(field, value):
-    from pydantic import ValidationError
-    values = {'database_url': 'postgresql+psycopg://localhost/test', 'jwt_secret': 'synthetic-test-signing-key-of-adequate-length', 'registration_invite_code': 'synthetic-invite-code'}
-    values[field] = value
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None, **values)

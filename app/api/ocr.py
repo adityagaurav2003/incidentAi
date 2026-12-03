@@ -5,10 +5,10 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from app.ai.tracing import investigation_tracing
-from app.core.security import current_user
+from app.core.workspace import workspace_user
 from app.services.ocr import MAX_BYTES, extract
 
-router = APIRouter(prefix='/api/v1/ocr', tags=['OCR'], dependencies=[Depends(current_user)])
+router = APIRouter(prefix='/api/v1/ocr', tags=['OCR'], dependencies=[Depends(workspace_user)])
 
 
 class OCRResponse(BaseModel):

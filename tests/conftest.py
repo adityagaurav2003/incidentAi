@@ -14,16 +14,11 @@ TEST_URL = os.environ.get('TEST_DATABASE_URL', 'postgresql+psycopg://incidentai_
 if not (make_url(TEST_URL).database or '').endswith('_test'):
     raise RuntimeError('TEST_DATABASE_URL must use a database name ending in _test')
 os.environ['DATABASE_URL'] = TEST_URL
-os.environ['AUTH_ENABLED'] = 'true'  # Keep optional secured-mode regression coverage.
-os.environ['JWT_SECRET'] = 'synthetic-test-signing-key-at-least-32-characters'
-os.environ['REGISTRATION_INVITE_CODE'] = 'synthetic-test-invite-code'
-os.environ['DEMO_MODE'] = 'true'
+os.environ['OPENAI_API_KEY'] = 'synthetic-test-key'
 os.environ['LANGSMITH_TRACING'] = 'false'
 os.environ['WEB_SEARCH_ENABLED'] = 'false'
-os.environ['OPENAI_API_KEY'] = ''
-os.environ['TAVILY_API_KEY'] = ''
+os.environ['OPENAI_API_KEY'] = 'synthetic-test-key'
 os.environ['LANGSMITH_API_KEY'] = ''
-os.environ['MCP_ACCESS_TOKEN'] = ''
 
 from app.core.config import get_settings
 from app.db.session import get_db
@@ -61,16 +56,13 @@ def client(db):
 
 
 @pytest.fixture
-def account(client):
-    def create(email='dev@example.com'):
-        data = {'email': email, 'password': 'a-long-test-password', 'invite_code': os.environ['REGISTRATION_INVITE_CODE']}
-        response = client.post('/api/v1/auth/register', json=data)
-        assert response.status_code == 201, response.text
-        token = client.post('/api/v1/auth/login', json={'email': email, 'password': data['password']})
-        assert token.status_code == 200, token.text
-        return response.json(), {'Authorization': f"Bearer {token.json()['access_token']}"}
+def account(db):
+    # Compatibility helper for service tests: every API visitor uses this owner.
+    from app.core.workspace import workspace_user
+    def create(email=None):
+        user = workspace_user(db)
+        return {'id': str(user.id)}, {}
     return create
-
 
 @pytest.fixture
 def worker(db, monkeypatch):
@@ -80,3 +72,26 @@ def worker(db, monkeypatch):
     def factory():
         yield db
     monkeypatch.setattr(investigations, 'run', lambda investigation_id: real_run(investigation_id, factory))
+
+
+@pytest.fixture(autouse=True)
+def mocked_live_providers(monkeypatch):
+    """Offline provider doubles; production has no synthetic response path."""
+    import hashlib
+    import re
+    from unittest.mock import MagicMock
+    from app.ai import workflow
+    from app.services import knowledge
+    from report_factory import sample_report
+
+    def vector(text):
+        result = [0.0] * 1536
+        for term in set(re.findall(r'[a-z0-9]+', text.lower())):
+            result[int(hashlib.sha256(term.encode()).hexdigest(), 16) % 1536] += 1.0
+        return result
+
+    model = MagicMock()
+    model.embed_documents.side_effect = lambda texts: [vector(text) for text in texts]
+    model.embed_query.side_effect = vector
+    monkeypatch.setattr(knowledge, 'embeddings', lambda: model)
+    monkeypatch.setattr(workflow, 'generate', lambda state: sample_report())

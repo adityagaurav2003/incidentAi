@@ -14,7 +14,7 @@ def seed():
         for path in sorted(Path('sample_docs').glob('*.md')):
             ingest_file(db, path)
         db.commit()
-    print('Indexed 10 runbooks (deduplicated). Demo mode uses local lexical retrieval; live mode generates OpenAI embeddings.')
+    print('Indexed 10 runbooks (deduplicated). Uses OpenAI embeddings; repeated startup reuses existing vectors.')
 
 
 if __name__ == '__main__':

@@ -28,7 +28,7 @@ class Observation(BaseModel):
 
 class Report(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    mode: Literal['demo', 'live'] = 'live'
+    mode: Literal['live'] = 'live'
     incident_summary: str
     detected_errors: list[str]
     potential_root_causes: list[str]
@@ -44,7 +44,7 @@ class Report(BaseModel):
 
 
 class InvestigationStart(InputModel):
-    allow_external_search: bool = False
+    allow_external_search: bool = True
 
 
 class InvestigationResponse(BaseModel):

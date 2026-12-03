@@ -1,4 +1,4 @@
-"""Tavily search: fixed official domains and allowlisted technical query terms only."""
+"""OpenAI web search restricted to official documentation and fixed technical queries."""
 import logging
 from time import perf_counter
 from urllib.parse import urlsplit, urlunsplit
@@ -36,23 +36,49 @@ def official_url(value: str) -> str | None:
 
 @traceable(name='official_documentation_search', run_type='tool')
 def search(analysis: dict) -> list[dict]:
+    """One bounded OpenAI search request; raw incident logs are never sent to search."""
     s = get_settings()
-    if s.demo_mode or not s.web_search_enabled or not s.tavily_api_key.get_secret_value():
+    queries = safe_queries(analysis)
+    if not s.web_search_enabled or not s.openai_api_key.get_secret_value() or not queries:
         return []
-    results = {}
     started = perf_counter()
-    requests = 0
-    with httpx.Client(timeout=httpx.Timeout(4.0), follow_redirects=False) as client:
-        for query in safe_queries(analysis):
-            requests += 1
-            try:
-                response = client.post('https://api.tavily.com/search', headers={'Authorization': f'Bearer {s.tavily_api_key.get_secret_value()}'}, json={'query': query, 'max_results': 3, 'search_depth': 'basic', 'include_domains': OFFICIAL_DOMAINS, 'include_answer': False, 'include_raw_content': False})
-                response.raise_for_status()
-                for item in response.json().get('results', [])[:3]:
-                    url = official_url(str(item.get('url', '')))
-                    if url:
-                        results[url] = {'title': str(item.get('title', 'Official documentation'))[:200], 'url': url, 'excerpt': str(item.get('content', ''))[:2000]}
-            except (httpx.HTTPError, ValueError, TypeError, AttributeError):
-                logger.warning('External documentation search unavailable')
-    trace_metadata(search_requests=requests, search_results=len(results), search_latency_ms=round((perf_counter() - started) * 1000))
-    return list(results.values())[:6]
+    results = {}
+    try:
+        with httpx.Client(timeout=httpx.Timeout(s.llm_timeout_seconds), follow_redirects=False) as client:
+            response = client.post(
+                'https://api.openai.com/v1/responses',
+                headers={'Authorization': f'Bearer {s.openai_api_key.get_secret_value()}'},
+                json={
+                    'model': s.chat_model,
+                    'store': False,
+                    'input': 'Search official documentation for: ' + '; '.join(queries)
+                        + '. Give a brief troubleshooting summary with citations.',
+                    'tools': [{'type': 'web_search', 'search_context_size': 'low',
+                               'filters': {'allowed_domains': OFFICIAL_DOMAINS}}],
+                    'tool_choice': 'required',
+                    'max_tool_calls': 1,
+                    'max_output_tokens': 600,
+                },
+            )
+            response.raise_for_status()
+            for output in response.json().get('output', []):
+                if output.get('type') != 'message':
+                    continue
+                for content in output.get('content', []):
+                    if content.get('type') != 'output_text':
+                        continue
+                    for citation in content.get('annotations', []):
+                        if citation.get('type') != 'url_citation':
+                            continue
+                        url = official_url(citation.get('url', ''))
+                        if url:
+                            results[url] = {
+                                'title': str(citation.get('title', 'Official documentation'))[:200],
+                                'url': url,
+                                'excerpt': str(content.get('text', ''))[:2000],
+                            }
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        logger.warning('External documentation search unavailable')
+    trace_metadata(search_requests=1, search_results=len(results),
+                   search_latency_ms=round((perf_counter() - started) * 1000))
+    return list(results.values())[:3]

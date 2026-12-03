@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.models import Incident, ReviewDecision
 from app.schemas.investigation import ReviewRequest
 from app.services.investigations import enforce_quota, owned, transition
-from app.services.knowledge import ingest
+from app.services.knowledge import index_investigation
 
 
 def review(db: Session, owner_id: UUID, investigation_id: UUID, request: ReviewRequest):
@@ -28,8 +28,7 @@ def review(db: Session, owner_id: UUID, investigation_id: UUID, request: ReviewR
         incident = db.get(Incident, item.incident_id)
         transition(item, 'approved')
         try:
-            prefix = 'demo-incident' if item.report.get('mode') == 'demo' else 'incident'
-            ingest(db, incident.title, f'{prefix}:{incident.id}:investigation:{item.id}', f'Approved investigation for {incident.service}: {incident.title}\n' + json.dumps(item.report, ensure_ascii=False), owner_id, incident.id)
+            index_investigation(db, incident, item)
         except Exception:
             db.rollback()
             raise HTTPException(503, 'Could not index the report. Approval was not saved; retry later.') from None

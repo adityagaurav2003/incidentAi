@@ -7,7 +7,7 @@ from pydantic import SecretStr
 from sqlalchemy import func, select
 
 from app.core.config import Settings, get_settings
-from app.core.security import WORKSPACE_USER_ID
+from app.core.workspace import WORKSPACE_USER_ID
 from app.db.session import get_db
 from app.main import create_app
 from app.models import Incident, KnowledgeDocument, User
@@ -15,7 +15,6 @@ from app.models import Incident, KnowledgeDocument, User
 
 @pytest.fixture
 def shared_client(db, monkeypatch):
-    monkeypatch.setattr(get_settings(), 'auth_enabled', False)
     application = create_app()
     application.dependency_overrides[get_db] = lambda: db
     with TestClient(application) as client:
@@ -32,7 +31,7 @@ def test_workspace_has_no_auth_endpoints_or_swagger_requirement(shared_client):
     assert all('security' not in operation for path in schema['paths'].values() for operation in path.values())
     assert shared_client.post('/api/v1/auth/register', json={}).status_code == 404
     assert shared_client.post('/api/v1/auth/login', json={}).status_code == 404
-    assert shared_client.get('/api/v1/config').json()['auth_enabled'] is False
+    assert 'auth_enabled' not in shared_client.get('/api/v1/config').json()
 
 
 def test_shared_owner_is_stable_without_tokens(shared_client, db):
@@ -53,6 +52,8 @@ def test_shared_workflow_review_and_history(shared_client, db, worker):
     investigation_id = started.json()['id']
     url = '/api/v1/investigations/' + investigation_id
     assert shared_client.get(url).json()['status'] == 'awaiting_review'
+    from app.services.knowledge import retrieve
+    assert retrieve(db, 'connection timeout', WORKSPACE_USER_ID)
     assert shared_client.post(url + '/review', json={'decision': 'request_revision', 'notes': 'Check metrics'}).status_code == 200
     assert shared_client.get(url).json()['revision_count'] == 1
     assert shared_client.post(url + '/review', json={'decision': 'approve'}).json()['status'] == 'approved'
@@ -61,7 +62,7 @@ def test_shared_workflow_review_and_history(shared_client, db, worker):
 
 
 def test_existing_account_records_are_preserved_separately(shared_client, db):
-    existing_user = User(email='existing@example.com', password_hash='unused', role='user')
+    existing_user = User()
     db.add(existing_user)
     db.flush()
     existing = Incident(owner_id=existing_user.id, title='Existing private record', description='', service='api', severity='low', logs='Old data')
@@ -83,27 +84,13 @@ def test_ocr_no_longer_requires_auth(shared_client, monkeypatch):
     assert response.status_code == 200 and response.json()['text'] == 'ERROR timeout'
 
 
-def test_mcp_uses_same_workspace_without_token(shared_client, db, monkeypatch):
-    from app import mcp_server
-    incident = shared_client.post('/api/v1/incidents', json={'title': 'MCP demo', 'service': 'api', 'logs': 'ERROR'}).json()
-    monkeypatch.setattr(mcp_server, 'Session', lambda *a, **kw: nullcontext(db))
-    monkeypatch.setattr(get_settings(), 'mcp_access_token', SecretStr(''))
-    assert mcp_server.get_incident_details(UUID(incident['id']))['owner_id'] == str(WORKSPACE_USER_ID)
-
-
-def test_repeatable_free_demo_and_bounded_live_usage(shared_client, monkeypatch):
+def test_shared_live_usage_is_bounded(shared_client, monkeypatch):
     from app.services import investigations
     monkeypatch.setattr(investigations, 'run', lambda investigation_id: None)
     def start():
         incident = shared_client.post('/api/v1/incidents', json={'title': 'Demo', 'service': 'api', 'logs': 'ERROR'}).json()
         return shared_client.post(f"/api/v1/incidents/{incident['id']}/investigations", json={})
-    for _ in range(7):
+    for _ in range(5):
         assert start().status_code == 202
-    assert shared_client.get('/api/v1/config').json()['daily_limit'] is None
-    monkeypatch.setattr(get_settings(), 'demo_mode', False)
+    assert shared_client.get('/api/v1/config').json()['daily_limit'] == 5
     assert start().status_code == 429
-
-
-def test_interview_configuration_needs_no_auth_secrets():
-    settings = Settings(_env_file=None, database_url='postgresql+psycopg://localhost/demo', auth_enabled=False, jwt_secret='', registration_invite_code='')
-    assert settings.auth_enabled is False

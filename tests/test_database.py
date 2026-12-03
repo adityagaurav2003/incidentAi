@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models import DocumentChunk, Incident, Investigation, KnowledgeDocument, ReviewDecision, User
 
 
-@pytest.mark.parametrize('violation', ['email', 'role', 'owner_fk', 'severity', 'logs', 'revision', 'status', 'review', 'hash', 'chunk_fk'])
+@pytest.mark.parametrize('violation', ['owner_fk', 'severity', 'logs', 'revision', 'status', 'review', 'hash', 'chunk_fk'])
 def test_database_constraints(db, account, violation):
     user_data, _ = account()
     user = db.scalar(select(User))
@@ -20,11 +20,7 @@ def test_database_constraints(db, account, violation):
     document = KnowledgeDocument(title='Runbook', source='sample', content_hash='a' * 64)
     db.add(document)
     db.flush()
-    if violation == 'email':
-        db.add(User(email=user.email, password_hash='hash'))
-    elif violation == 'role':
-        user.role = 'superuser'
-    elif violation == 'owner_fk':
+    if violation == 'owner_fk':
         incident.owner_id = uuid4()
     elif violation == 'severity':
         incident.severity = 'invalid'
@@ -47,6 +43,7 @@ def test_database_constraints(db, account, violation):
 
 def test_schema_jsonb_and_pgvector(db, engine):
     tables = inspect(engine).get_table_names()
+    assert {column['name'] for column in inspect(engine).get_columns('users')} == {'id', 'created_at'}
     assert {'users', 'incidents', 'investigations', 'review_decisions', 'knowledge_documents', 'document_chunks'} <= set(tables)
     assert db.scalar(text("SELECT extname FROM pg_extension WHERE extname='vector'")) == 'vector'
     document = KnowledgeDocument(title='Test', source='sample', content_hash='b' * 64)

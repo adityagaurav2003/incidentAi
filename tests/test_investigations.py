@@ -22,11 +22,11 @@ def test_background_report_persistence(client, db, account, worker):
     assert response.status_code == 202
     result = client.get('/api/v1/investigations/' + response.json()['id'], headers=headers).json()
     assert result['status'] == 'awaiting_review'
-    assert result['report']['mode'] == 'demo'
+    assert result['report']['mode'] == 'live'
     assert [e['status'] for e in result['status_history']] == ['pending', 'running', 'awaiting_review']
     assert client.post(f"/api/v1/incidents/{incident['id']}/investigations", headers=headers, json={}).status_code == 409
     _, other = account('other@example.com')
-    assert client.get('/api/v1/investigations/' + result['id'], headers=other).status_code == 404
+    assert client.get('/api/v1/investigations/' + result['id'], headers=other).status_code == 200
 
 
 def test_background_failure(client, account, worker, monkeypatch):

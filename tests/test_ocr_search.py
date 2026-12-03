@@ -8,7 +8,8 @@ from PIL import Image
 from pydantic import SecretStr
 
 from app.ai.parsing import analyze
-from app.ai.reporting import sample_report, verify
+from app.ai.reporting import verify
+from report_factory import sample_report
 from app.ai.workflow import build_graph
 from app.core.config import get_settings
 from app.schemas.investigation import ExternalReference
@@ -60,20 +61,19 @@ def test_safe_query_and_url():
 
 def test_search_bounds_and_failures(monkeypatch):
     settings = get_settings()
-    monkeypatch.setattr(settings, 'demo_mode', False)
     monkeypatch.setattr(settings, 'web_search_enabled', True)
-    monkeypatch.setattr(settings, 'tavily_api_key', SecretStr('synthetic'))
+    monkeypatch.setattr(settings, 'openai_api_key', SecretStr('synthetic'))
     client = MagicMock()
     response = MagicMock()
-    response.json.return_value = {'results': [{'title': 'Docs', 'url': f'https://postgresql.org/docs/{i}', 'content': 'Official snippet'} for i in range(10)]}
+    response.json.return_value = {'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': 'Search summary', 'annotations': [{'type': 'url_citation', 'title': 'Docs', 'url': f'https://postgresql.org/docs/{i}'} for i in range(10)]}]}]}
     client.post.return_value = response
     manager = MagicMock()
     manager.__enter__.return_value = client
     monkeypatch.setattr(web_search.httpx, 'Client', lambda **kw: manager)
     analysis = {'technical_terms': list(__import__('app.ai.parsing', fromlist=['PATTERNS']).PATTERNS)}
     assert len(web_search.search(analysis)) == 3
-    assert client.post.call_count == 2
-    assert client.post.call_args.kwargs['json']['max_results'] == 3
+    assert client.post.call_count == 1
+    assert client.post.call_args.kwargs['json']['max_tool_calls'] == 1
     client.post.side_effect = httpx.ConnectTimeout('unavailable')
     assert web_search.search(analysis) == []
 
@@ -81,7 +81,6 @@ def test_search_bounds_and_failures(monkeypatch):
 @pytest.mark.parametrize('consent,enabled,enough,expected', [(False, True, False, 0), (True, False, False, 0), (True, True, True, 0), (True, True, False, 1)])
 def test_conditional_search(monkeypatch, consent, enabled, enough, expected):
     import app.ai.workflow as workflow
-    monkeypatch.setattr(get_settings(), 'demo_mode', False)
     monkeypatch.setattr(get_settings(), 'web_search_enabled', enabled)
     monkeypatch.setattr(workflow, 'generate', lambda state: sample_report())
     retrieval = MagicMock(return_value=[{'score': .9, 'chunk_id': 'test'}] if enough else [])

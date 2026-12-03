@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let incident = null, investigation = null, offset = 0, total = 0, poll = null, epoch = 0;
-let config = {demo_mode:true,web_search_enabled:false,daily_limit:5};
+let config = {web_search_enabled:true,daily_limit:5};
 const labels = {pending:'Pending',running:'Running',awaiting_review:'Awaiting review',approved:'Approved',rejected:'Rejected',failed:'Failed'};
 function message(text, success=false){ $('message').textContent=text; $('message').className=success?'message success':'message'; $('message').hidden=!text; }
 async function api(path, options={}){
@@ -25,8 +25,20 @@ async function loadIncidents(){
 async function openIncident(item){
   stopPoll();incident=item;investigation=null;$('create-panel').hidden=true;$('incident-detail').hidden=false;$('report-panel').hidden=true;
   $('incident-title').textContent=item.title;$('incident-service').textContent=item.service;$('incident-severity').textContent=item.severity;$('incident-description').textContent=item.description;$('incident-logs').textContent=item.logs;
-  $('external-consent').checked=false;$('external-consent').disabled=!config.web_search_enabled;
+  $('external-consent').checked=config.web_search_enabled;$('external-consent').disabled=!config.web_search_enabled;
   await loadHistory();await loadIncidents();
+}
+async function deleteIncident(){
+  if(!incident)return;
+  const title=incident.title;
+  if(!window.confirm(`Delete “${title}” and all its investigations and saved history? This cannot be undone.`))return;
+  $('delete-incident').disabled=true;
+  try{
+    await api(`/incidents/${incident.id}`,{method:'DELETE'});
+    stopPoll();incident=null;investigation=null;offset=0;
+    $('incident-detail').hidden=true;$('report-panel').hidden=true;$('create-panel').hidden=false;
+    message(`Deleted “${title}” and its investigation history.`,true);await loadIncidents();
+  }finally{$('delete-incident').disabled=false;}
 }
 async function loadHistory(){
   if(!incident)return;const selectedIncident=incident.id;const rows=await api(`/incidents/${selectedIncident}/investigations`);if(incident?.id!==selectedIncident)return;
@@ -42,9 +54,8 @@ function showReport(row){
   $('status-history').replaceChildren(...row.status_history.map(event=>textNode('span',labels[event.status]||event.status)));
   const content=$('report-content');content.replaceChildren();const report=row.report;
   if(report){
-    if(report.mode==='demo')content.append(textNode('div','PRECOMPUTED DEMO REPORT · This educational sample was not generated from your submitted incident.','report-banner'));
     content.append(section('Incident summary',report.incident_summary),section('Detected errors',report.detected_errors),section('Potential root causes',report.potential_root_causes),section('Evidence-backed observations',report.observations.map(x=>x.text)),section('Hypotheses',report.hypotheses),section(`Confidence: ${report.confidence}`,report.confidence_explanation));
-    const sources=section('Internal evidence',report.internal_evidence.length?'Verified references to retrieved runbooks and approved history.':'No internal sources cited.');
+    const sources=section('Internal evidence',report.internal_evidence.length?'Verified references to retrieved runbooks and shared history.':'No internal sources cited.');
     report.internal_evidence.forEach(source=>{const node=textNode('div','','evidence');node.append(textNode('strong',source.title),textNode('p',source.excerpt),textNode('div',`Document ${source.document_id} · Chunk ${source.chunk_id}`,'source-id'));sources.append(node);});content.append(sources);
     const external=section('External references',report.external_references.length?'Documentation context; not proof of this incident’s root cause.':'No external references cited.');
     report.external_references.forEach(source=>{const node=textNode('div','','evidence');let url;try{url=new URL(source.url);}catch{return;}if(url.protocol!=='https:')return;const a=textNode('a',source.title);a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';node.append(a,textNode('p',source.excerpt));external.append(node);});content.append(external);
@@ -54,11 +65,12 @@ function showReport(row){
   stopPoll();if(['pending','running'].includes(row.status)){const currentEpoch=epoch;poll=setTimeout(safe(async()=>{const updated=await api(`/investigations/${row.id}`);if(currentEpoch!==epoch)return;showReport(updated);if(!['pending','running'].includes(updated.status))await loadHistory();}),1500);}
 }
 $('new-incident').addEventListener('click',showForm);$('workspace-nav').addEventListener('click',showForm);
+$('delete-incident').addEventListener('click',safe(deleteIncident));
 $('refresh').addEventListener('click',safe(loadIncidents));$('severity-filter').addEventListener('change',safe(async()=>{offset=0;await loadIncidents();}));$('prev').addEventListener('click',safe(async()=>{offset=Math.max(0,offset-8);await loadIncidents();}));$('next').addEventListener('click',safe(async()=>{offset+=8;await loadIncidents();}));
 $('incident-form').addEventListener('submit',safe(async event=>{event.preventDefault();const button=event.target.querySelector('button[type=submit]');button.disabled=true;try{const data=Object.fromEntries(new FormData(event.target));const item=await api('/incidents',{method:'POST',body:JSON.stringify(data)});event.target.reset();offset=0;message('Incident saved. Start an investigation when you are ready.',true);await openIncident(item);}finally{button.disabled=false;}}));
 $('screenshot').addEventListener('change',safe(async event=>{const file=event.target.files[0];if(!file)return;if(file.size>5*1024*1024)throw new Error('Screenshot must be at most 5 MB.');const body=new FormData();body.append('file',file);message('Extracting screenshot text…');const result=await api('/ocr/extract',{method:'POST',body});$('logs').value=result.text;message(result.warning||'Text extracted. Review and correct it before saving.',!result.warning);event.target.value='';}));
 $('investigate').addEventListener('click',safe(async()=>{$('investigate').disabled=true;try{const row=await api(`/incidents/${incident.id}/investigations`,{method:'POST',body:JSON.stringify({allow_external_search:$('external-consent').checked})});message('');showReport(row);}catch(error){$('investigate').disabled=false;throw error;}}));
 $('investigation-history').addEventListener('change',safe(async event=>{if(event.target.value)showReport(await api(`/investigations/${event.target.value}`));}));
 document.querySelectorAll('[data-review]').forEach(button=>button.addEventListener('click',safe(async()=>{const notes=$('review-notes').value;if(button.dataset.review==='request_revision'&&!notes.trim())throw new Error('Add reviewer notes before requesting a revision.');document.querySelectorAll('[data-review]').forEach(node=>node.disabled=true);try{const row=await api(`/investigations/${investigation.id}/review`,{method:'POST',body:JSON.stringify({decision:button.dataset.review,notes})});$('review-notes').value='';showReport(row);await loadHistory();message('Review saved.',true);}finally{document.querySelectorAll('[data-review]').forEach(node=>node.disabled=false);if(investigation?.revision_count>=2)document.querySelector('[data-review="request_revision"]').disabled=true;}})));
-async function initialize(){config=await api('/config');$('mode').textContent=config.demo_mode?'Demo mode':'Live mode';$('demo-notice').hidden=!config.demo_mode;showForm();await loadIncidents();}
+async function initialize(){config=await api('/config');$('mode').textContent='Live analysis';showForm();await loadIncidents();}
 initialize().catch(error=>message(error.message));

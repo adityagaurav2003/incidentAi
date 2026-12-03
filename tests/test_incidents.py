@@ -20,9 +20,35 @@ def test_create_get_and_isolation(client, account):
     assert item['logs'] == INCIDENT['logs']
     assert client.get(f"/api/v1/incidents/{item['id']}", headers=headers).json() == item
     _, other = account('other@example.com')
-    assert client.get(f"/api/v1/incidents/{item['id']}", headers=other).status_code == 404
-    assert client.get('/api/v1/incidents', headers=other).json()['total'] == 0
+    assert client.get(f"/api/v1/incidents/{item['id']}", headers=other).status_code == 200
+    assert client.get('/api/v1/incidents', headers=other).json()['total'] == 1
     assert client.get(f'/api/v1/incidents/{uuid4()}', headers=headers).status_code == 404
+
+
+def test_delete_incident_cascades_related_records(client, db, account):
+    from app.models import DocumentChunk, KnowledgeDocument, ReviewDecision
+    user, headers = account()
+    incident = client.post('/api/v1/incidents', headers=headers, json=INCIDENT).json()
+    investigation = Investigation(incident_id=UUID(incident['id']), status='rejected')
+    db.add(investigation)
+    db.flush()
+    document = KnowledgeDocument(title='Old evidence', source='incident history', content_hash='a' * 64,
+                                 owner_id=UUID(user['id']), incident_id=UUID(incident['id']))
+    db.add(document)
+    db.flush()
+    chunk = DocumentChunk(document_id=document.id, content='old history', embedding=None, chunk_metadata={})
+    db.add(chunk)
+    db.add(ReviewDecision(investigation_id=investigation.id, reviewer_id=UUID(user['id']), decision='reject', notes=''))
+    db.commit()
+
+    response = client.delete(f"/api/v1/incidents/{incident['id']}", headers=headers)
+    assert response.status_code == 204
+    assert client.get(f"/api/v1/incidents/{incident['id']}", headers=headers).status_code == 404
+    # Query the database rather than the session's pre-delete identity cache.
+    assert db.scalar(select(Investigation).where(Investigation.id == investigation.id)) is None
+    assert db.scalar(select(KnowledgeDocument).where(KnowledgeDocument.id == document.id)) is None
+    assert db.scalar(select(DocumentChunk).where(DocumentChunk.id == chunk.id)) is None
+    assert db.scalar(select(ReviewDecision).where(ReviewDecision.investigation_id == investigation.id)) is None
 
 
 def test_pagination_and_filters(client, db, account):
@@ -58,7 +84,7 @@ def test_invalid_filters(client, account, query):
 
 
 def test_unauthorized_create(client):
-    assert client.post('/api/v1/incidents', json=INCIDENT).status_code == 401
+    assert client.post('/api/v1/incidents', json=INCIDENT).status_code == 201
 
 
 def test_health_and_database_failure(client):

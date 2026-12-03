@@ -7,11 +7,17 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
-      - key: AUTH_ENABLED
-        value: "false"
-      - key: DEMO_MODE
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: CHAT_MODEL
+        value: "gpt-4.1-mini"
+      - key: MAX_OUTPUT_TOKENS
+        value: "1200"
+      - key: WEB_SEARCH_ENABLED
         value: "true"
       - key: LANGSMITH_TRACING
-        value: "false"
-      - key: WEB_SEARCH_ENABLED
-        value: "false"
+        value: "true"
+      - key: LANGSMITH_API_KEY
+        sync: false
+      - key: LANGSMITH_PROJECT
+        value: "IncidentAI"

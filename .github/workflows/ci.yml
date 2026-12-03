@@ -19,9 +19,7 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg://incidentai_test:isolated-test-password@127.0.0.1:55432/incidentai_test
       TEST_DATABASE_URL: postgresql+psycopg://incidentai_test:isolated-test-password@127.0.0.1:55432/incidentai_test
-      JWT_SECRET: ci-only-synthetic-signing-key-at-least-32-characters
-      REGISTRATION_INVITE_CODE: ci-only-synthetic-invite-code
-      DEMO_MODE: "true"
+      WEB_SEARCH_ENABLED: "false"
       LANGSMITH_TRACING: "false"
     steps:
       - uses: actions/checkout@v4
@@ -35,8 +33,6 @@ jobs:
       - run: python -m alembic check
       - run: python -m pytest -q --junitxml=artifacts/pytest.xml
       - run: python scripts/verify_ocr.py
-      - run: python scripts/seed_runbooks.py
-      - run: python evaluation/run_eval.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

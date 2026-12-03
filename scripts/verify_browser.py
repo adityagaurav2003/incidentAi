@@ -1,4 +1,4 @@
-"""Real browser demo lifecycle. Uses installed Edge; no browser download needed."""
+"""Live browser lifecycle (uses paid API calls). Uses installed Edge; no browser download needed."""
 import io
 import os
 import secrets
@@ -22,7 +22,6 @@ def verify_browser():
         page = context.new_page()
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(base, wait_until='networkidle')
-        assert page.request.get(base + '/api/v1/config').json()['demo_mode'], 'Run browser smoke checks in demo mode only'
         expect(page.locator('#workspace')).to_be_visible()
         assert page.locator('#auth-form, #logout').count() == 0
         page.screenshot(path=str(artifacts / 'workspace-desktop.png'), full_page=True)
