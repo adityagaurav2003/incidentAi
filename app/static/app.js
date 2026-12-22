@@ -6,7 +6,7 @@ let incident = null,
   total = 0,
   poll = null,
   epoch = 0;
-let config = { web_search_enabled: true };
+let config = { web_search_enabled: false };
 const labels = {
   pending: 'Pending',
   running: 'Running',
@@ -103,8 +103,10 @@ async function openIncident(item) {
   $('incident-severity').textContent = item.severity;
   $('incident-description').textContent = item.description;
   $('incident-logs').textContent = item.logs;
-  $('external-consent').checked = config.web_search_enabled;
+  // Opt-in: official documentation is searched only when the user ticks the box.
+  $('external-consent').checked = false;
   $('external-consent').disabled = !config.web_search_enabled;
+  $('search-hint').hidden = config.web_search_enabled;
   await loadHistory();
   await loadIncidents();
 }
@@ -155,6 +157,13 @@ async function loadHistory() {
     showReport(chosen);
   }
 }
+// Long quotes (often a whole runbook) are shortened, with the full text one click away.
+function excerptNode(text, limit = 280) {
+  if (text.length <= limit) return textNode('p', text);
+  const details = textNode('details', '', 'excerpt');
+  details.append(textNode('summary', text.slice(0, limit).trimEnd() + '…  Show full excerpt'), textNode('p', text));
+  return details;
+}
 function section(title, items) {
   const div = textNode('section', '', 'report-section');
   div.append(textNode('h3', title));
@@ -202,7 +211,7 @@ function showReport(row) {
       const node = textNode('div', '', 'evidence');
       node.append(
         textNode('strong', source.title),
-        textNode('p', source.excerpt),
+        excerptNode(source.excerpt),
         textNode('div', `Document ${source.document_id} · Chunk ${source.chunk_id}`, 'source-id'),
       );
       sources.append(node);
@@ -212,7 +221,9 @@ function showReport(row) {
       'External references',
       report.external_references.length
         ? 'Documentation context; not proof of this incident’s root cause.'
-        : 'No external references cited.',
+        : row.status_history[0]?.allow_external_search
+          ? 'Official documentation search was allowed, but no references were needed or found.'
+          : 'Official documentation search was not enabled for this investigation.',
     );
     report.external_references.forEach(source => {
       const node = textNode('div', '', 'evidence');
@@ -227,7 +238,7 @@ function showReport(row) {
       a.href = url.href;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
-      node.append(a, textNode('p', source.excerpt));
+      node.append(a, excerptNode(source.excerpt));
       external.append(node);
     });
     content.append(external);

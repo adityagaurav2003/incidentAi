@@ -423,6 +423,14 @@ select {
   margin-top: 20px;
 }
 .report-section p,
+.evidence .excerpt summary {
+  cursor: pointer;
+  white-space: pre-wrap;
+  margin: 8px 0;
+}
+.evidence .excerpt[open] summary {
+  display: none;
+}
 .report-section li {
   font-size: 0.95rem;
   line-height: 1.7;
@@ -439,6 +447,15 @@ select {
 }
 .evidence p {
   white-space: pre-wrap;
+}
+.report-section li {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.search-hint {
+  margin: 4px 0 0 22px;
+  font-size: 0.78rem;
+  color: #8a5a00;
 }
 .evidence .source-id {
   overflow-wrap: anywhere;

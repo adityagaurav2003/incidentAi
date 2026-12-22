@@ -132,3 +132,11 @@ def test_failure_is_logged_with_traceback(client, worker, monkeypatch, caplog):
     last = client.get('/api/v1/investigations/' + response.json()['id']).json()['status_history'][-1]
     assert last['error_code'] == 'invalid_model_output'
     assert 'invalid report twice' in last['error']
+
+
+@pytest.mark.parametrize('body,expected', [({}, False), ({'allow_external_search': False}, False), ({'allow_external_search': True}, True)])
+def test_official_search_is_opt_in(client, monkeypatch, body, expected):
+    monkeypatch.setattr(investigations, 'run', lambda investigation_id: None)
+    incident = client.post('/api/v1/incidents', json={'title': 'T', 'service': 'api', 'logs': 'ERROR'}).json()
+    started = client.post(f'/api/v1/incidents/{incident["id"]}/investigations', json=body).json()
+    assert started['status_history'][0]['allow_external_search'] is expected

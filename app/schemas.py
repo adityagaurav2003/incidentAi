@@ -96,7 +96,7 @@ class Report(BaseModel):
 
 
 class InvestigationStart(InputModel):
-    allow_external_search: bool = True
+    allow_external_search: bool = False
 
 
 class InvestigationResponse(BaseModel):
