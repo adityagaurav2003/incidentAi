@@ -1,12 +1,37 @@
-{"query":"ERROR psycopg.OperationalError: connection timed out","expected_source":"postgresql_connection_timeouts.md"}
-{"query":"ERROR InvalidTokenError: token has expired; HTTP 401 unauthorized","expected_source":"jwt_authentication_errors.md"}
-{"query":"HTTP 504 Gateway Timeout: upstream request timed out","expected_source":"api_gateway_timeouts.md"}
-{"query":"FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory; OOMKilled","expected_source":"node_memory_oom.md"}
-{"query":"WARN high CPU event loop blocked; event loop lag 3000ms","expected_source":"high_cpu_event_loop.md"}
-{"query":"ERROR Redis ECONNREFUSED 127.0.0.1:6379","expected_source":"redis_connection_failures.md"}
-{"query":"ERROR RabbitMQ PRECONDITION_FAILED unknown delivery tag; consumer cancelled","expected_source":"rabbitmq_consumer_failures.md"}
-{"query":"ERROR deadlock detected SQLSTATE 40P01","expected_source":"sql_deadlocks.md"}
-{"query":"ERROR container exited with code 1; exec format error; CrashLoop","expected_source":"docker_container_crashes.md"}
-{"query":"HTTP 429 Too Many Requests; rate limit exceeded; Retry-After: 30","expected_source":"http_429_rate_limiting.md"}
-{"query":"TLS certificate validation failed in custom payment library","expected_source":null}
-{"query":"Unexpected image rendering artifacts in custom shader","expected_source":null}
+{"query":"ERROR psycopg.OperationalError: connection timed out","expected_source":"postgresql_connection_timeouts.md","style":"direct"}
+{"query":"sqlalchemy.exc.TimeoutError: QueuePool limit of size 5 overflow 10 reached, connection timed out, timeout 30.00","expected_source":"postgresql_connection_timeouts.md","style":"real_log"}
+{"query":"could not connect to server: Connection timed out. Is the server running on host db-primary and accepting TCP/IP connections on port 5432?","expected_source":"postgresql_connection_timeouts.md","style":"real_log"}
+{"query":"orders-api requests hang for 30s then fail while waiting for a database connection from the pool","expected_source":"postgresql_connection_timeouts.md","style":"paraphrase"}
+{"query":"ERROR InvalidTokenError: token has expired; HTTP 401 unauthorized","expected_source":"jwt_authentication_errors.md","style":"direct"}
+{"query":"jwt.exceptions.ExpiredSignatureError: Signature has expired","expected_source":"jwt_authentication_errors.md","style":"real_log"}
+{"query":"users get logged out randomly and every API call returns 401 after the key rotation","expected_source":"jwt_authentication_errors.md","style":"paraphrase"}
+{"query":"jwt.exceptions.InvalidSignatureError: Signature verification failed","expected_source":"jwt_authentication_errors.md","style":"real_log"}
+{"query":"HTTP 504 Gateway Timeout: upstream request timed out","expected_source":"api_gateway_timeouts.md","style":"direct"}
+{"query":"upstream timed out (110: Connection timed out) while reading response header from upstream","expected_source":"api_gateway_timeouts.md","style":"real_log"}
+{"query":"the load balancer gives up on slow backend calls and clients see a gateway error after 60 seconds","expected_source":"api_gateway_timeouts.md","style":"paraphrase"}
+{"query":"FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory; OOMKilled","expected_source":"node_memory_oom.md","style":"direct"}
+{"query":"<--- Last few GCs ---> Mark-sweep 2040.1 (2083.4) -> 2039.8 (2084.1) MB, allocation failure, scavenge might not succeed","expected_source":"node_memory_oom.md","style":"real_log"}
+{"query":"node worker memory grows steadily for hours until kubernetes kills the pod with exit code 137","expected_source":"node_memory_oom.md","style":"paraphrase"}
+{"query":"WARN high CPU event loop blocked; event loop lag 3000ms","expected_source":"high_cpu_event_loop.md","style":"direct"}
+{"query":"health checks time out because a synchronous JSON parse of a 200MB payload freezes the node process at 100% CPU","expected_source":"high_cpu_event_loop.md","style":"paraphrase"}
+{"query":"ERROR Redis ECONNREFUSED 127.0.0.1:6379","expected_source":"redis_connection_failures.md","style":"direct"}
+{"query":"redis.exceptions.ConnectionError: Error 111 connecting to cache:6379. Connection refused.","expected_source":"redis_connection_failures.md","style":"real_log"}
+{"query":"session cache unavailable after the cache node restarted, all reads fall back to the database","expected_source":"redis_connection_failures.md","style":"paraphrase"}
+{"query":"ERROR RabbitMQ PRECONDITION_FAILED unknown delivery tag; consumer cancelled","expected_source":"rabbitmq_consumer_failures.md","style":"direct"}
+{"query":"amqp channel closed: PRECONDITION_FAILED - delivery acknowledgement on channel 1 timed out","expected_source":"rabbitmq_consumer_failures.md","style":"real_log"}
+{"query":"messages pile up in the queue and workers stop acknowledging them after a broker failover","expected_source":"rabbitmq_consumer_failures.md","style":"paraphrase"}
+{"query":"ERROR deadlock detected SQLSTATE 40P01","expected_source":"sql_deadlocks.md","style":"direct"}
+{"query":"psycopg.errors.DeadlockDetected: Process 4121 waits for ShareLock on transaction 99812; blocked by process 4180","expected_source":"sql_deadlocks.md","style":"real_log"}
+{"query":"two concurrent checkout transactions update the same inventory rows in opposite order and one gets aborted","expected_source":"sql_deadlocks.md","style":"paraphrase"}
+{"query":"ERROR container exited with code 1; exec format error; CrashLoop","expected_source":"docker_container_crashes.md","style":"direct"}
+{"query":"Back-off restarting failed container api in pod api-7c9f; CrashLoopBackOff","expected_source":"docker_container_crashes.md","style":"real_log"}
+{"query":"image built on an M1 laptop starts fine locally but immediately dies on the linux amd64 servers","expected_source":"docker_container_crashes.md","style":"paraphrase"}
+{"query":"HTTP 429 Too Many Requests; rate limit exceeded; Retry-After: 30","expected_source":"http_429_rate_limiting.md","style":"direct"}
+{"query":"openai.RateLimitError: Error code: 429 - You exceeded your current quota","expected_source":"http_429_rate_limiting.md","style":"real_log"}
+{"query":"partner API starts throttling us during the nightly batch job and requests get rejected","expected_source":"http_429_rate_limiting.md","style":"paraphrase"}
+{"query":"TLS certificate validation failed in custom payment library","expected_source":null,"style":"negative"}
+{"query":"Unexpected image rendering artifacts in custom shader","expected_source":null,"style":"negative"}
+{"query":"ssl.SSLCertVerificationError: certificate verify failed: unable to get local issuer certificate","expected_source":null,"style":"negative"}
+{"query":"java.lang.NoClassDefFoundError: org/slf4j/LoggerFactory at startup","expected_source":null,"style":"negative"}
+{"query":"DNS lookup failed: getaddrinfo ENOTFOUND payments.internal","expected_source":null,"style":"negative"}
+{"query":"disk full: No space left on device while writing log file","expected_source":null,"style":"negative"}

@@ -9,7 +9,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-TEST_URL = os.environ.get('TEST_DATABASE_URL', 'postgresql+psycopg://incidentai_test:isolated-test-password@127.0.0.1:55432/incidentai_test?connect_timeout=5')
+TEST_URL = os.environ.get(
+    'TEST_DATABASE_URL',
+    'postgresql+psycopg://incidentai_test:isolated-test-password@127.0.0.1:55432/incidentai_test?connect_timeout=5',
+)
 # Fixtures use rollback, but migrations still require an explicitly isolated DB.
 if not (make_url(TEST_URL).database or '').endswith('_test'):
     raise RuntimeError('TEST_DATABASE_URL must use a database name ending in _test')
@@ -20,8 +23,8 @@ os.environ['WEB_SEARCH_ENABLED'] = 'false'
 os.environ['OPENAI_API_KEY'] = 'synthetic-test-key'
 os.environ['LANGSMITH_API_KEY'] = ''
 
-from app.core.config import get_settings
-from app.db.session import get_db
+from app.config import get_settings
+from app.db import get_db
 from app.main import app
 
 
@@ -48,6 +51,7 @@ def db(engine):
 def client(db):
     def override_db():
         yield db
+
     app.dependency_overrides[get_db] = override_db
     app.middleware_stack = None  # Isolate the in-memory auth limiter for each test.
     with TestClient(app) as client:
@@ -56,21 +60,15 @@ def client(db):
 
 
 @pytest.fixture
-def account(db):
-    # Compatibility helper for service tests: every API visitor uses this owner.
-    from app.core.workspace import workspace_user
-    def create(email=None):
-        user = workspace_user(db)
-        return {'id': str(user.id)}, {}
-    return create
-
-@pytest.fixture
 def worker(db, monkeypatch):
     from app.services import investigations
+
     real_run = investigations.run
+
     @contextmanager
     def factory():
         yield db
+
     monkeypatch.setattr(investigations, 'run', lambda investigation_id: real_run(investigation_id, factory))
 
 
@@ -80,9 +78,11 @@ def mocked_live_providers(monkeypatch):
     import hashlib
     import re
     from unittest.mock import MagicMock
+
+    from report_factory import sample_report
+
     from app.ai import workflow
     from app.services import knowledge
-    from report_factory import sample_report
 
     def vector(text):
         result = [0.0] * 1536

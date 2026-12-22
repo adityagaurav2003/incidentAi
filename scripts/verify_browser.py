@@ -1,4 +1,5 @@
 """Live browser lifecycle (uses paid API calls). Uses installed Edge; no browser download needed."""
+
 import io
 import os
 import secrets
@@ -27,10 +28,14 @@ def verify_browser():
         page.screenshot(path=str(artifacts / 'workspace-desktop.png'), full_page=True)
         incident_title = 'Orders API timeouts ' + secrets.token_hex(4)
         image = Image.new('RGB', (1200, 140), 'white')
-        ImageDraw.Draw(image).text((30, 40), 'ERROR connection timeout', font=ImageFont.load_default(size=40), fill='black')
+        ImageDraw.Draw(image).text(
+            (30, 40), 'ERROR connection timeout', font=ImageFont.load_default(size=40), fill='black'
+        )
         output = io.BytesIO()
         image.save(output, format='PNG')
-        page.locator('#screenshot').set_input_files({'name': 'synthetic.png', 'mimeType': 'image/png', 'buffer': output.getvalue()})
+        page.locator('#screenshot').set_input_files(
+            {'name': 'synthetic.png', 'mimeType': 'image/png', 'buffer': output.getvalue()}
+        )
         expect(page.locator('#logs')).to_have_value(__import__('re').compile('.*connection timeout.*'))
         page.locator('[name=title]').fill(incident_title)
         page.locator('[name=service]').fill('orders-api')
@@ -71,7 +76,9 @@ def verify_browser():
         expect(page.locator('#incidents')).to_contain_text(incident_title)
         assert errors == [], errors
         browser.close()
-    print('Browser verification passed: direct workspace without login, OCR preview, safe text rendering, investigation, revision, approval, rejection, persistent history after reload, mobile layout; no JavaScript errors.')
+    print(
+        'Browser verification passed: direct workspace without login, OCR preview, safe text rendering, investigation, revision, approval, rejection, persistent history after reload, mobile layout; no JavaScript errors.'
+    )
 
 
 if __name__ == '__main__':

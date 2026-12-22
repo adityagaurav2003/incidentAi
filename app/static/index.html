@@ -1,37 +1,191 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Evidence-led software incident investigations with human review.">
-  <title>IncidentAI · Investigation workspace</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/app.js" defer></script>
-</head>
-<body>
-<aside class="sidebar">
-  <a class="brand" href="/" aria-label="IncidentAI home"><span class="brand-mark">iA</span> IncidentAI</a>
-  <p class="sidebar-label">INVESTIGATION WORKSPACE</p>
-  <button class="nav-item active" id="workspace-nav">Incident desk</button>
-  <a class="nav-item" href="/docs" target="_blank" rel="noopener">API documentation</a>
-  <div class="sidebar-bottom"><span class="eyebrow">HUMAN IN THE LOOP</span><p>Evidence first.<br>Decisions stay with you.</p><span class="small">No automatic remediation.</span></div>
-</aside>
-<div class="shell">
-  <header><span>Workspace <span class="separator">/</span> Incident desk</span><div class="header-actions"><span id="mode" class="badge">Loading mode</span></div></header>
-  <main>
-    <div id="message" class="message" role="status" aria-live="polite" hidden></div>
-    <section id="workspace">
-      <div class="page-heading"><div><span class="eyebrow">OPERATIONS / INVESTIGATIONS</span><h1>Incident desk</h1><p class="muted">Turn scattered signals into a reviewable investigation.</p></div><button id="new-incident" class="primary">New incident</button></div>
-      <div class="desk-grid">
-        <section class="panel incident-list"><div class="panel-heading"><h2>Workspace incidents</h2><button id="refresh" class="quiet">Refresh</button></div><label class="filter-label">Severity<select id="severity-filter"><option value="">All severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option></select></label><div id="incidents"></div><div class="pagination"><button id="prev" class="quiet">Previous</button><span id="page-info" class="small muted"></span><button id="next" class="quiet">Next</button></div></section>
-        <div class="detail-column">
-          <section id="create-panel" class="panel"><div class="panel-heading"><div><span class="eyebrow">CAPTURE</span><h2>Create an incident</h2></div><span class="step-label">Start with the signal</span></div><form id="incident-form"><label>Incident title<input name="title" required maxlength="200" placeholder="e.g. Orders API database timeouts"></label><div class="form-row"><label>Service<input name="service" required maxlength="100" placeholder="orders-api"></label><label>Severity<select name="severity"><option>medium</option><option>low</option><option>high</option><option>critical</option></select></label></div><label>Context<textarea name="description" rows="2" maxlength="10000" placeholder="What changed? When did this start?"></textarea></label><label class="upload">Screenshot of logs<input id="screenshot" type="file" accept="image/png,image/jpeg,image/webp"><span class="small muted">PNG, JPG or WEBP · up to 5 MB. Review and correct extracted text below.</span></label><label>Error logs / OCR preview<textarea id="logs" name="logs" required rows="7" maxlength="100000" spellcheck="false" placeholder="Paste logs here, or upload a screenshot above."></textarea></label><div class="form-footer"><span class="small muted">Screenshots are processed locally and discarded.</span><button class="primary" type="submit">Save incident</button></div></form></section>
-          <section id="incident-detail" class="panel" hidden><div class="panel-heading"><div><span class="eyebrow" id="incident-service"></span><h2 id="incident-title"></h2></div><div class="incident-actions"><span id="incident-severity" class="badge"></span><button id="delete-incident" class="danger" type="button">Delete incident</button></div></div><p id="incident-description" class="muted"></p><details><summary>Original logs</summary><pre id="incident-logs"></pre></details><div class="investigate-bar"><label class="checkbox"><input id="external-consent" type="checkbox">Search official documentation if internal evidence is insufficient</label><button id="investigate" class="primary">Start investigation</button></div><label>Investigation history<select id="investigation-history"><option value="">No investigations yet</option></select></label></section>
-          <section id="report-panel" class="panel" hidden><div class="panel-heading"><div><span class="eyebrow">INVESTIGATION REPORT</span><h2 id="report-title">Building the evidence trail</h2></div><span id="investigation-status" class="badge"></span></div><div id="status-history" class="timeline"></div><div id="report-content"></div><div id="review-controls" hidden><h3>Your review</h3><p class="small muted">Completed reports are saved to shared history for future lookups. Approve to mark findings as reviewed. Revisions use your original logs, previous report, and feedback.</p><label>Reviewer notes<textarea id="review-notes" rows="3" maxlength="4000" placeholder="Required when requesting a revision"></textarea></label><div class="review-buttons"><button class="primary" data-review="approve">Approve report</button><button class="secondary" data-review="request_revision">Request revision</button><button class="danger" data-review="reject">Reject</button></div></div></section>
-        </div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="description" content="Evidence-led software incident investigations with human review." />
+    <title>IncidentAI · Investigation workspace</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="IncidentAI home"><span class="brand-mark">iA</span> IncidentAI</a>
+      <p class="sidebar-label">INVESTIGATION WORKSPACE</p>
+      <button class="nav-item active" id="workspace-nav">Incident desk</button>
+      <a class="nav-item" href="/docs" target="_blank" rel="noopener">API documentation</a>
+      <div class="sidebar-bottom">
+        <span class="eyebrow">HUMAN IN THE LOOP</span>
+        <p>Evidence first.<br />Decisions stay with you.</p>
+        <span class="small">No automatic remediation.</span>
       </div>
-    </section>
-  </main>
-  <footer>IncidentAI <span>Evidence-led investigation. Human-led decisions.</span></footer>
-</div>
-</body>
+    </aside>
+    <div class="shell">
+      <header>
+        <span>Workspace <span class="separator">/</span> Incident desk</span>
+        <div class="header-actions"><span id="mode" class="badge">Loading mode</span></div>
+      </header>
+      <main>
+        <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+        <section id="workspace">
+          <div class="page-heading">
+            <div>
+              <span class="eyebrow">OPERATIONS / INVESTIGATIONS</span>
+              <h1>Incident desk</h1>
+              <p class="muted">Turn scattered signals into a reviewable investigation.</p>
+            </div>
+            <button id="new-incident" class="primary">New incident</button>
+          </div>
+          <div class="desk-grid">
+            <section class="panel incident-list">
+              <div class="panel-heading">
+                <h2>Workspace incidents</h2>
+                <button id="refresh" class="quiet">Refresh</button>
+              </div>
+              <label class="filter-label"
+                >Severity<select id="severity-filter">
+                  <option value="">All severities</option>
+                  <option>critical</option>
+                  <option>high</option>
+                  <option>medium</option>
+                  <option>low</option>
+                </select></label
+              >
+              <div id="incidents"></div>
+              <div class="pagination">
+                <button id="prev" class="quiet">Previous</button
+                ><span id="page-info" class="small muted"></span><button id="next" class="quiet">Next</button>
+              </div>
+            </section>
+            <div class="detail-column">
+              <section id="create-panel" class="panel">
+                <div class="panel-heading">
+                  <div>
+                    <span class="eyebrow">CAPTURE</span>
+                    <h2>Create an incident</h2>
+                  </div>
+                  <span class="step-label">Start with the signal</span>
+                </div>
+                <form id="incident-form">
+                  <label
+                    >Incident title<input
+                      name="title"
+                      required
+                      maxlength="200"
+                      placeholder="e.g. Orders API database timeouts"
+                  /></label>
+                  <div class="form-row">
+                    <label
+                      >Service<input
+                        name="service"
+                        required
+                        maxlength="100"
+                        placeholder="orders-api" /></label
+                    ><label
+                      >Severity<select name="severity">
+                        <option>medium</option>
+                        <option>low</option>
+                        <option>high</option>
+                        <option>critical</option>
+                      </select></label
+                    >
+                  </div>
+                  <label
+                    >Context<textarea
+                      name="description"
+                      rows="2"
+                      maxlength="10000"
+                      placeholder="What changed? When did this start?"
+                    ></textarea></label
+                  ><label class="upload"
+                    >Screenshot of logs<input
+                      id="screenshot"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                    /><span class="small muted"
+                      >PNG, JPG or WEBP · up to 5 MB. Review and correct extracted text below.</span
+                    ></label
+                  ><label
+                    >Error logs / OCR preview<textarea
+                      id="logs"
+                      name="logs"
+                      required
+                      rows="7"
+                      maxlength="100000"
+                      spellcheck="false"
+                      placeholder="Paste logs here, or upload a screenshot above."
+                    ></textarea>
+                  </label>
+                  <div class="form-footer">
+                    <span class="small muted">Screenshots are processed locally and discarded.</span
+                    ><button class="primary" type="submit">Save incident</button>
+                  </div>
+                </form>
+              </section>
+              <section id="incident-detail" class="panel" hidden>
+                <div class="panel-heading">
+                  <div>
+                    <span class="eyebrow" id="incident-service"></span>
+                    <h2 id="incident-title"></h2>
+                  </div>
+                  <div class="incident-actions">
+                    <span id="incident-severity" class="badge"></span
+                    ><button id="delete-incident" class="danger" type="button">Delete incident</button>
+                  </div>
+                </div>
+                <p id="incident-description" class="muted"></p>
+                <details>
+                  <summary>Original logs</summary>
+                  <pre id="incident-logs"></pre>
+                </details>
+                <div class="investigate-bar">
+                  <label class="checkbox"
+                    ><input id="external-consent" type="checkbox" />Search official documentation if internal
+                    evidence is insufficient</label
+                  ><button id="investigate" class="primary">Start investigation</button>
+                </div>
+                <label
+                  >Investigation history<select id="investigation-history">
+                    <option value="">No investigations yet</option>
+                  </select></label
+                >
+              </section>
+              <section id="report-panel" class="panel" hidden>
+                <div class="panel-heading">
+                  <div>
+                    <span class="eyebrow">INVESTIGATION REPORT</span>
+                    <h2 id="report-title">Building the evidence trail</h2>
+                  </div>
+                  <span id="investigation-status" class="badge"></span>
+                </div>
+                <div id="status-history" class="timeline"></div>
+                <div id="report-content"></div>
+                <div id="review-controls" hidden>
+                  <h3>Your review</h3>
+                  <p class="small muted">
+                    Completed reports are saved to shared history for future lookups. Approve to mark findings
+                    as reviewed. Revisions use your original logs, previous report, and feedback.
+                  </p>
+                  <label
+                    >Reviewer notes<textarea
+                      id="review-notes"
+                      rows="3"
+                      maxlength="4000"
+                      placeholder="Required when requesting a revision"
+                    ></textarea>
+                  </label>
+                  <div class="review-buttons">
+                    <button class="primary" data-review="approve">Approve report</button
+                    ><button class="secondary" data-review="request_revision">Request revision</button
+                    ><button class="danger" data-review="reject">Reject</button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </section>
+      </main>
+      <footer>IncidentAI <span>Evidence-led investigation. Human-led decisions.</span></footer>
+    </div>
+  </body>
 </html>

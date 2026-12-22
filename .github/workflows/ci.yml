@@ -37,6 +37,4 @@ jobs:
         if: always()
         with:
           name: verification-results
-          path: |
-            artifacts/pytest.xml
-            evaluation/results.json
+          path: artifacts/pytest.xml

@@ -1,4 +1,5 @@
 """Actual local Tesseract smoke check; no API calls or persistent image files."""
+
 import io
 import sys
 from pathlib import Path
@@ -6,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PIL import Image, ImageDraw, ImageFont
+
 from app.services.ocr import extract
 
 image = Image.new('RGB', (1200, 140), 'white')

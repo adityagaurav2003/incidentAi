@@ -2,6 +2,22 @@
 
 IncidentAI is an AI-powered incident investigation platform that analyzes application logs, retrieves relevant technical documentation, and generates evidence-backed root cause reports with suggested remediation steps.
 
+## Demo
+
+![Incident desk](docs/images/dashboard.png)
+
+A live run on realistic `orders-api` logs (connection-pool exhaustion, Postgres timeouts, HTTP 503). Full output: [docs/example_report.json](docs/example_report.json).
+
+![Investigation report](docs/images/report.png)
+
+| Report field | Result of the live run |
+| --- | --- |
+| Confidence | **medium**: errors are explicit, but database server metrics are missing |
+| Verified observations | 4 exact log lines, each checked against the submitted logs |
+| Top hypothesis | Connection-pool saturation from connections left *idle in transaction* (18 seen, oldest 412 s) |
+| Evidence | A previous indexed `orders-api` timeout investigation (RAG over incident history) |
+| Next steps | 6 diagnostic actions and 5 remediation steps for human review; nothing is executed |
+
 ## Features
 
 - Log analysis and screenshot-to-text extraction using local Tesseract OCR.
@@ -9,8 +25,8 @@ IncidentAI is an AI-powered incident investigation platform that analyzes applic
 - Conditional retrieval retries and official documentation search when internal evidence is insufficient.
 - Structured reports containing observations, root cause hypotheses, citations and remediation steps.
 - Human-in-the-loop approval, rejection and revision of investigation reports.
-- LangSmith tracing, token tracking and Recall@3 retrieval evaluation.
-- Daily usage limits, database locking and duplicate investigation prevention.
+- LangSmith tracing, token tracking and retrieval evaluation (Recall@1/3, MRR and negative rejection).
+- Database locking, duplicate investigation prevention and automatic recovery of investigations interrupted by a restart.
 
 ## System Design
 
@@ -115,12 +131,40 @@ Run retrieval evaluation after application startup:
 docker compose exec -T api python evaluation/run_eval.py
 ```
 
-Tests mock paid AI providers. Retrieval evaluation uses live embeddings and measures Recall@3, not root cause accuracy.
+Tests mock paid AI providers. Retrieval evaluation (`python evaluation/run_eval.py`) uses live embeddings over 31 labeled queries (direct, realistic log lines and paraphrases) and 6 queries with no matching runbook. It reports Recall@1/3 and MRR per query style, plus how often unrelated queries correctly stay below the relevance threshold. It measures retrieval, not root cause accuracy.
+
+Latest run (`text-embedding-3-small`, threshold 0.35, [evaluation/results.json](evaluation/results.json)):
+
+| Query style | Examples | Recall@1 | Recall@3 | MRR |
+| --- | --- | --- | --- | --- |
+| Direct (runbook wording) | 10 | 1.00 | 1.00 | 1.00 |
+| Realistic log lines | 11 | 1.00 | 1.00 | 1.00 |
+| Paraphrased descriptions | 10 | 0.60 | 1.00 | 0.80 |
+| **All labeled** | **31** | **0.87** | **1.00** | **0.94** |
+
+Negative rejection: **6/6** queries with no matching runbook (e.g. TLS certificate errors, DNS `ENOTFOUND`, disk full) scored below the threshold (max 0.28), so the workflow correctly treats internal evidence as insufficient and falls back to official documentation search.
+
+Paraphrased descriptions are the weak spot: the right runbook is always in the top 3 but ranks first only 60% of the time. With 10 runbooks, Recall@3 is an easy bar; the dataset is meant to grow with the knowledge base.
 
 ## Current Limitations
 
 - The application uses a shared workspace without authentication.
-- Background investigations do not survive server restarts.
+- Background investigations do not survive server restarts; interrupted ones are marked failed automatically.
 - Reports are indexed before human approval; citation validation checks provenance, not semantic correctness.
 
-Deployment instructions: [Render deployment](docs/DEPLOYMENT.md).
+## Data and Security
+
+- One shared workspace with no accounts; anyone with access can create, review and delete incidents.
+- OpenAI receives bounded log context (first 8,000 characters) and retrieved evidence. Web search receives only error identifiers such as `SSLCertVerificationError`, never raw logs, hostnames or credentials, and is restricted to official documentation sites.
+- Rejected reports are excluded from retrieval. Deleting an incident cascades to its investigations, reviews and indexed history.
+- Screenshots are validated (type, size, dimensions), OCR has a timeout, and images are not stored. Request size limits and security headers are always on. Remediation commands are never executed.
+- LangSmith traces hide inputs and outputs; only IDs and numeric metrics are kept.
+- There is no usage limit: set a spending limit on the OpenAI account.
+
+## Deploying to Render
+
+1. Create a persistent PostgreSQL database with pgvector (for example Neon) and use its URL as `postgresql+psycopg://...?sslmode=require`.
+2. Create a Render Blueprint from `render.yaml` and set `DATABASE_URL` and `OPENAI_API_KEY` (optionally `LANGSMITH_API_KEY`) as secrets.
+3. Deploy, then check `/api/v1/health`. Startup applies migrations and seeds the runbooks.
+
+Free hosting may idle or restart; interrupted investigations are marked failed automatically. If LangSmith uploads return 403, check `LANGSMITH_WORKSPACE_ID` and that `LANGSMITH_ENDPOINT` matches your account region (US, EU or APAC).

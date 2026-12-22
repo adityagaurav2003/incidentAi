@@ -1,0 +1,93 @@
+{
+  "incident": {
+    "title": "Orders API returning 503 during morning peak",
+    "service": "orders-api",
+    "severity": "high",
+    "description": "Checkout and order lookups started failing at 09:14 UTC after a deploy of the reporting job.",
+    "logs": "2026-12-22T09:14:02.118Z INFO  service=orders-api request_id=7f3a GET /api/orders/8812 started\n2026-12-22T09:14:07.402Z WARN  service=orders-api pool=primary checked_out=20/20 waiting=37 wait_ms=5000\n2026-12-22T09:14:32.405Z ERROR service=orders-api sqlalchemy.exc.TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00\n2026-12-22T09:14:32.409Z ERROR service=orders-api psycopg.OperationalError: connection to server at \"10.0.4.12\", port 5432 failed: timeout expired\n2026-12-22T09:14:32.410Z ERROR service=orders-api HTTP 503 GET /api/orders/8812 duration_ms=30291\n2026-12-22T09:14:33.002Z ERROR service=orders-api sqlalchemy.exc.TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00\n2026-12-22T09:14:35.771Z WARN  service=orders-api pg_stat_activity state=idle in transaction count=18 oldest_xact_age=412s\n2026-12-22T09:14:36.020Z ERROR service=checkout-worker psycopg.OperationalError: connection to server at \"10.0.4.12\", port 5432 failed: timeout expired\n2026-12-22T09:14:40.118Z ERROR service=orders-api HTTP 503 GET /api/orders/9120 duration_ms=30044"
+  },
+  "report": {
+    "mode": "live",
+    "incident_summary": "The incident involves the orders-api and checkout-worker services experiencing database connection timeouts and pool exhaustion while connecting to the PostgreSQL database at 10.0.4.12, leading to HTTP 503 errors and request delays exceeding 30 seconds.",
+    "detected_errors": [
+      "sqlalchemy.exc.TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00",
+      "psycopg.OperationalError: connection to server at \"10.0.4.12\", port 5432 failed: timeout expired",
+      "HTTP 503 Service Unavailable"
+    ],
+    "potential_root_causes": [
+      "Hypothesis: Database connection pool saturation due to leaked or long-running connections not being released properly.",
+      "Hypothesis: Network connectivity issues between the services (orders-api, checkout-worker) and the PostgreSQL server causing timeouts.",
+      "Hypothesis: PostgreSQL server max_connections limit reached or server instability causing refusal or delay of new connections.",
+      "Hypothesis: Idle in transaction states leading to connection pool exhaustion and delays."
+    ],
+    "observations": [
+      {
+        "text": "Observed log text: 2026-12-22T09:14:32.405Z ERROR service=orders-api sqlalchemy.exc.TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00",
+        "log_excerpt": "2026-12-22T09:14:32.405Z ERROR service=orders-api sqlalchemy.exc.TimeoutError: QueuePool limit of size 10 overflow 10 reached, connection timed out, timeout 30.00",
+        "chunk_ids": [
+          "1da72f92-f13d-47a8-977e-f99acdc4e40c"
+        ]
+      },
+      {
+        "text": "Observed log text: 2026-12-22T09:14:32.409Z ERROR service=orders-api psycopg.OperationalError: connection to server at \"10.0.4.12\", port 5432 failed: timeout expired",
+        "log_excerpt": "2026-12-22T09:14:32.409Z ERROR service=orders-api psycopg.OperationalError: connection to server at \"10.0.4.12\", port 5432 failed: timeout expired",
+        "chunk_ids": [
+          "1da72f92-f13d-47a8-977e-f99acdc4e40c"
+        ]
+      },
+      {
+        "text": "Observed log text: 2026-12-22T09:14:32.410Z ERROR service=orders-api HTTP 503 GET /api/orders/8812 duration_ms=30291",
+        "log_excerpt": "2026-12-22T09:14:32.410Z ERROR service=orders-api HTTP 503 GET /api/orders/8812 duration_ms=30291",
+        "chunk_ids": [
+          "1da72f92-f13d-47a8-977e-f99acdc4e40c"
+        ]
+      },
+      {
+        "text": "Observed log text: 2026-12-22T09:14:35.771Z WARN  service=orders-api pg_stat_activity state=idle in transaction count=18 oldest_xact_age=412s",
+        "log_excerpt": "2026-12-22T09:14:35.771Z WARN  service=orders-api pg_stat_activity state=idle in transaction count=18 oldest_xact_age=412s",
+        "chunk_ids": [
+          "1da72f92-f13d-47a8-977e-f99acdc4e40c"
+        ]
+      }
+    ],
+    "hypotheses": [
+      "Database connection pool exhaustion was caused by connections not being released promptly, possibly due to idle transactions or long-running queries.",
+      "Network disruptions or latency between the application servers and the Postgres database caused connection attempts to timeout.",
+      "PostgreSQL server might have reached max_connections or might be experiencing performance degradation or restarts, reducing available connections.",
+      "Idle in transaction connections observed indicate potential application-level issues like uncommitted transactions blocking or leaking connections."
+    ],
+    "internal_evidence": [
+      {
+        "title": "Orders API database timeouts",
+        "document_id": "963dab03-7880-4992-8887-a092ad85b473",
+        "chunk_id": "1da72f92-f13d-47a8-977e-f99acdc4e40c",
+        "excerpt": "Investigation for orders-api: Orders API database timeouts\nLogs: 2026-12-03T10:14:22Z ERROR psycopg.OperationalError: connection timed out\n2026-12-03T10:14:23Z ERROR orders-api: database connection pool exhausted\n2026-12-03T10:14:24Z WARN request duration exceeded 30000ms"
+      }
+    ],
+    "external_references": [],
+    "confidence": "medium",
+    "confidence_explanation": "The evidence includes explicit connection timeout errors, pool exhaustion logs, idle in transaction warnings, and HTTP 503 errors indicating backend failures. These collectively support the diagnoses of connection pool exhaustion and network or database responsiveness issues. However, direct database server metrics like max_connections or server logs are missing, reducing confidence to medium.",
+    "diagnostic_actions": [
+      "Collect PostgreSQL server metrics and logs for max_connections, active connections, restarts, and query performance during incident timeframe.",
+      "Inspect application code and transaction handling for connection leaks or long-running idle transactions.",
+      "Monitor network connectivity and latency between the services and PostgreSQL server to identify transient failures.",
+      "Trace specific queries and transactions causing 'idle in transaction' state to resolve potential blocking or leaks.",
+      "Verify and potentially adjust database connection pool configuration (size, timeout) in the services.",
+      "Check for recent deployments or configuration changes in the services or database that coincide with incident onset."
+    ],
+    "suggested_remediation": [
+      "Ensure application properly closes database connections and commits or rollbacks transactions.",
+      "Increase connection pool size or adjust timeout settings based on workload and database capacity if needed.",
+      "Investigate and resolve network issues causing connectivity timeouts.",
+      "Optimize queries and transaction management to avoid long idle in-transaction states.",
+      "Scale PostgreSQL server resources or increase max_connections if current limits are insufficient for workload."
+    ],
+    "missing_information": [
+      "Database server logs and metrics during the incident period to confirm resource exhaustion or restarts.",
+      "Network monitoring data to identify connectivity issues between application servers and database.",
+      "Application transaction and connection lifecycle tracing to confirm or rule out connection leaks.",
+      "Configuration parameters of the connection pool and PostgreSQL max_connections value.",
+      "Historical incident frequency to correlate with resource or configuration changes."
+    ]
+  }
+}

@@ -1,11 +1,13 @@
 """Run from repository root: python scripts/seed_runbooks.py."""
+
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy.orm import Session
-from app.db.session import get_engine
+
+from app.db import get_engine
 from app.services.knowledge import ingest_file
 
 

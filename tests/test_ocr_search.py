@@ -6,13 +6,13 @@ import pytest
 from fastapi import HTTPException
 from PIL import Image
 from pydantic import SecretStr
+from report_factory import sample_report
 
 from app.ai.parsing import analyze
 from app.ai.reporting import verify
-from report_factory import sample_report
 from app.ai.workflow import build_graph
-from app.core.config import get_settings
-from app.schemas.investigation import ExternalReference
+from app.config import get_settings
+from app.schemas import ExternalReference
 from app.services import ocr, web_search
 
 
@@ -23,15 +23,24 @@ def image_bytes(format='PNG', size=(400, 100)):
 
 
 @pytest.mark.parametrize('format', ['PNG', 'JPEG', 'WEBP'])
-def test_valid_ocr(client, account, monkeypatch, format):
-    _, headers = account()
+def test_valid_ocr(client, monkeypatch, format):
     monkeypatch.setattr(ocr.pytesseract, 'image_to_string', lambda *a, **kw: 'ERROR synthetic timeout')
-    response = client.post('/api/v1/ocr/extract', headers=headers, files={'file': ('misleading.exe', image_bytes(format), 'application/octet-stream')})
+    response = client.post(
+        '/api/v1/ocr/extract', files={'file': ('misleading.exe', image_bytes(format), 'application/octet-stream')}
+    )
     assert response.status_code == 200
     assert response.json()['text'] == 'ERROR synthetic timeout'
 
 
-@pytest.mark.parametrize('data,status', [(b'not an image', 422), (b'x' * (ocr.MAX_BYTES + 1), 413), (image_bytes('GIF'), 415), (image_bytes(size=(6001, 1)), 413)])
+@pytest.mark.parametrize(
+    'data,status',
+    [
+        (b'not an image', 422),
+        (b'x' * (ocr.MAX_BYTES + 1), 413),
+        (image_bytes('GIF'), 415),
+        (image_bytes(size=(6001, 1)), 413),
+    ],
+)
 def test_invalid_ocr(data, status):
     with pytest.raises(HTTPException) as error:
         ocr.extract(data)
@@ -41,8 +50,10 @@ def test_invalid_ocr(data, status):
 def test_empty_and_unavailable_ocr(monkeypatch):
     monkeypatch.setattr(ocr.pytesseract, 'image_to_string', lambda *a, **kw: '')
     assert ocr.extract(image_bytes())['warning']
+
     def missing(*a, **kw):
         raise ocr.pytesseract.TesseractNotFoundError()
+
     monkeypatch.setattr(ocr.pytesseract, 'image_to_string', missing)
     with pytest.raises(HTTPException) as error:
         ocr.extract(image_bytes())
@@ -52,10 +63,32 @@ def test_empty_and_unavailable_ocr(monkeypatch):
 def test_safe_query_and_url():
     logs = 'JWT expired token secret-token password=secret api_key=sk-private https://internal.example 10.0.0.1 192.168.1.10'
     queries = web_search.safe_queries(analyze(logs))
-    assert queries == ['JWT authentication error troubleshooting official documentation']
+    assert queries == ['JWT authentication error troubleshooting']
+    for secret in ['secret-token', 'sk-private', 'internal.example', '10.0.0.1', '192.168', 'password']:
+        assert secret not in ' '.join(queries)
     assert not web_search.safe_queries({'technical_terms': ['sk-secret secret.internal 10.0.0.1']})
-    assert web_search.official_url('https://www.postgresql.org/docs/current/?secret=abc') == 'https://www.postgresql.org/docs/current/'
-    for url in ['http://postgresql.org/docs', 'https://postgresql.org.evil.test/', 'https://user:pass@postgresql.org/', 'https://127.0.0.1/', 'javascript:alert(1)']:
+    assert not web_search.safe_queries({'errors': ['sk-secret secret.internal', '10.0.0.1', 'https://x.test/a']})
+
+
+def test_safe_queries_cover_errors_without_runbook():
+    # The fallback must work for failures no runbook/pattern covers (the case it exists for).
+    logs = '2026-12-01T10:00:00Z ERROR ssl.SSLCertVerificationError: certificate verify failed for host pay.internal.corp 10.1.2.3'
+    analysis = analyze(logs)
+    assert analysis['technical_terms'] == []
+    queries = web_search.safe_queries(analysis)
+    assert queries == ['SSLCertVerificationError error cause and fix']
+    assert 'pay.internal' not in str(queries) and '10.1.2.3' not in str(queries)
+    assert (
+        web_search.official_url('https://www.postgresql.org/docs/current/?secret=abc')
+        == 'https://www.postgresql.org/docs/current/'
+    )
+    for url in [
+        'http://postgresql.org/docs',
+        'https://postgresql.org.evil.test/',
+        'https://user:pass@postgresql.org/',
+        'https://127.0.0.1/',
+        'javascript:alert(1)',
+    ]:
         assert web_search.official_url(url) is None
 
 
@@ -65,7 +98,23 @@ def test_search_bounds_and_failures(monkeypatch):
     monkeypatch.setattr(settings, 'openai_api_key', SecretStr('synthetic'))
     client = MagicMock()
     response = MagicMock()
-    response.json.return_value = {'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': 'Search summary', 'annotations': [{'type': 'url_citation', 'title': 'Docs', 'url': f'https://postgresql.org/docs/{i}'} for i in range(10)]}]}]}
+    response.json.return_value = {
+        'output': [
+            {
+                'type': 'message',
+                'content': [
+                    {
+                        'type': 'output_text',
+                        'text': 'Search summary',
+                        'annotations': [
+                            {'type': 'url_citation', 'title': 'Docs', 'url': f'https://postgresql.org/docs/{i}'}
+                            for i in range(10)
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
     client.post.return_value = response
     manager = MagicMock()
     manager.__enter__.return_value = client
@@ -78,12 +127,16 @@ def test_search_bounds_and_failures(monkeypatch):
     assert web_search.search(analysis) == []
 
 
-@pytest.mark.parametrize('consent,enabled,enough,expected', [(False, True, False, 0), (True, False, False, 0), (True, True, True, 0), (True, True, False, 1)])
+@pytest.mark.parametrize(
+    'consent,enabled,enough,expected',
+    [(False, True, False, 0), (True, False, False, 0), (True, True, True, 0), (True, True, False, 1)],
+)
 def test_conditional_search(monkeypatch, consent, enabled, enough, expected):
     import app.ai.workflow as workflow
+
     monkeypatch.setattr(get_settings(), 'web_search_enabled', enabled)
     monkeypatch.setattr(workflow, 'generate', lambda state: sample_report())
-    retrieval = MagicMock(return_value=[{'score': .9, 'chunk_id': 'test'}] if enough else [])
+    retrieval = MagicMock(return_value=[{'score': 0.9, 'chunk_id': 'test'}] if enough else [])
     search = MagicMock(return_value=[])
     graph = build_graph(retrieval, lambda report: None, search)
     graph.invoke({'logs': 'ERROR JWT expired', 'allow_external_search': consent})
@@ -93,8 +146,17 @@ def test_conditional_search(monkeypatch, consent, enabled, enough, expected):
 
 def test_external_references_must_match_retrieved_sources():
     report = sample_report()
-    report.external_references = [ExternalReference(title='Fake title', url='https://postgresql.org/docs/', excerpt='connection limit'), ExternalReference(title='Fabricated', url='https://example.com', excerpt='invented')]
-    state = {'logs': 'ERROR', 'internal': [], 'external': [{'title': 'PostgreSQL docs', 'url': 'https://postgresql.org/docs/', 'excerpt': 'Check the connection limit'}]}
+    report.external_references = [
+        ExternalReference(title='Fake title', url='https://postgresql.org/docs/', excerpt='connection limit'),
+        ExternalReference(title='Fabricated', url='https://example.com', excerpt='invented'),
+    ]
+    state = {
+        'logs': 'ERROR',
+        'internal': [],
+        'external': [
+            {'title': 'PostgreSQL docs', 'url': 'https://postgresql.org/docs/', 'excerpt': 'Check the connection limit'}
+        ],
+    }
     result = verify(report, state)
     assert len(result.external_references) == 1
     assert result.external_references[0].title == 'PostgreSQL docs'

@@ -1,12 +1,14 @@
+import difflib
 import json
 import logging
+import re
 
 from langchain_openai import ChatOpenAI
 from pydantic import ValidationError
 
-from app.core.config import get_settings
-from app.schemas.investigation import Report
 from app.ai.tracing import trace_metadata
+from app.config import get_settings
+from app.schemas import Report
 
 logger = logging.getLogger(__name__)
 
@@ -15,9 +17,18 @@ def generate(state: dict) -> Report:
     s = get_settings()
     if not s.openai_api_key.get_secret_value():
         raise ValueError('OpenAI is not configured')
-    model = ChatOpenAI(model=s.chat_model, api_key=s.openai_api_key.get_secret_value(), timeout=s.llm_timeout_seconds, max_retries=0, max_tokens=s.max_output_tokens)
+    model = ChatOpenAI(
+        model=s.chat_model,
+        api_key=s.openai_api_key.get_secret_value(),
+        timeout=s.llm_timeout_seconds,
+        max_retries=0,
+        max_tokens=s.max_output_tokens,
+    )
     structured = model.with_structured_output(Report, method='json_schema', include_raw=True)
-    payload = {key: state.get(key) for key in ['logs', 'analysis', 'internal', 'external', 'previous_report', 'feedback', 'insufficient']}
+    payload = {
+        key: state.get(key)
+        for key in ['logs', 'analysis', 'internal', 'external', 'previous_report', 'feedback', 'insufficient']
+    }
     payload['logs'] = state['logs'][:8000]
     payload['logs_truncated'] = len(state['logs']) > 8000
     system = (
@@ -32,7 +43,10 @@ def generate(state: dict) -> Report:
             usage = getattr(response.get('raw'), 'usage_metadata', None)
             if usage:
                 trace_metadata(**{k: usage[k] for k in ('input_tokens', 'output_tokens', 'total_tokens') if k in usage})
-                logger.info('Investigation token usage: %s', {k: usage[k] for k in ('input_tokens', 'output_tokens', 'total_tokens') if k in usage})
+                logger.info(
+                    'Investigation token usage: %s',
+                    {k: usage[k] for k in ('input_tokens', 'output_tokens', 'total_tokens') if k in usage},
+                )
             if response.get('parsing_error') or response.get('parsed') is None:
                 raise ValueError('Malformed report')
             report = Report.model_validate(response['parsed'])
@@ -44,40 +58,128 @@ def generate(state: dict) -> Report:
     raise AssertionError('Unreachable')
 
 
+MIN_FUZZY_LENGTH = 12
+FUZZY_RATIO = 0.9
+_QUOTES = str.maketrans({'\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"', '`': "'"})
+
+
+def _canonical(text: str) -> str:
+    return re.sub(r'\s+', ' ', text.translate(_QUOTES)).strip().lower()
+
+
+def locate(excerpt: str, source: str) -> str | None:
+    """Return the span of `source` that `excerpt` quotes, or None if unsupported.
+
+    Accepts whitespace, case and quote-style differences, quotes elided with
+    "..." (every fragment must be present, in order), and near-verbatim quotes
+    (>= 90% of the excerpt matching one contiguous span of the source). The
+    returned text always comes from the source, never from the model.
+    """
+    if not excerpt or not excerpt.strip():
+        return None
+    if excerpt in source:
+        return excerpt
+    haystack, needle = _canonical(source), _canonical(excerpt).strip(' ."\'')
+    if not needle:
+        return None
+    if needle in haystack:
+        return _original_span(source, needle)
+    fragments = [f.strip(' ."\'') for f in re.split(r'\.{3}|\u2026', needle)]
+    fragments = [f for f in fragments if f]
+    if len(fragments) > 1 and all(len(f) >= MIN_FUZZY_LENGTH for f in fragments):
+        position = 0
+        for fragment in fragments:
+            position = haystack.find(fragment, position)
+            if position < 0:
+                break
+            position += len(fragment)
+        else:
+            return _original_span(source, fragments[0])
+    if len(needle) >= MIN_FUZZY_LENGTH:
+        matcher = difflib.SequenceMatcher(None, haystack, needle, autojunk=False)
+        block = matcher.find_longest_match(0, len(haystack), 0, len(needle))
+        start = max(0, block.a - block.b - 4)
+        window = haystack[start : start + len(needle) + 8]
+        aligned = difflib.SequenceMatcher(None, window, needle, autojunk=False)
+        blocks = [b for b in aligned.get_matching_blocks() if b.size]
+        coverage = sum(b.size for b in blocks) / len(needle)
+        if blocks and coverage >= FUZZY_RATIO:
+            span = window[blocks[0].a : blocks[-1].a + blocks[-1].size]
+            # Typos are tolerated; changed numbers (codes, durations, counts) are not.
+            if re.findall(r'\d+', span) == re.findall(r'\d+', needle):
+                return _original_span(source, span.strip())
+    return None
+
+
+def _original_span(source: str, canonical_fragment: str) -> str | None:
+    """Map a canonical fragment back to the matching text in the original source."""
+    words = canonical_fragment.split()
+    if not words:
+        return None
+    pattern = r'\s+'.join(re.escape(word) for word in words)
+    match = re.search(pattern, source.translate(_QUOTES), re.IGNORECASE)
+    return source[match.start() : match.end()] if match else canonical_fragment
+
+
 def verify(report: Report, state: dict) -> Report:
     internal = {s['chunk_id']: s for s in state.get('internal', [])}
     external = {s['url']: s for s in state.get('external', [])}
     verified = []
-    removed = False
+    removed = 0
     for source in report.internal_evidence:
         found = internal.get(str(source.chunk_id))
-        if found and str(source.document_id) == found['document_id'] and source.excerpt and source.excerpt in found['excerpt']:
-            verified.append(source.model_copy(update={'title': found['title']}))
+        span = (
+            locate(source.excerpt, found['excerpt'])
+            if found and str(source.document_id) == found['document_id']
+            else None
+        )
+        if span:
+            verified.append(source.model_copy(update={'title': found['title'], 'excerpt': span}))
         else:
-            removed = True
+            removed += 1
     report.internal_evidence = verified
     verified_external = []
     for source in report.external_references:
         found = external.get(source.url)
-        if found and source.excerpt and source.excerpt in found['excerpt']:
-            verified_external.append(source.model_copy(update={'title': found['title']}))
+        span = locate(source.excerpt, found['excerpt']) if found else None
+        if span:
+            verified_external.append(source.model_copy(update={'title': found['title'], 'excerpt': span}))
         else:
-            removed = True
+            removed += 1
     report.external_references = verified_external
     valid_ids = {item.chunk_id for item in verified}
     observations = []
     for observation in report.observations:
-        if observation.log_excerpt and observation.log_excerpt in state['logs'] and set(observation.chunk_ids) <= valid_ids:
-            # Use the exact excerpt as the finding; a model's paraphrase may overstate support.
-            observations.append(observation.model_copy(update={'text': f'Observed log text: {observation.log_excerpt}'}))
+        span = locate(observation.log_excerpt, state['logs'])
+        if span:
+            # Use the matched log text as the finding; a model's paraphrase may overstate support.
+            # Links to evidence that failed verification are dropped, not the observation itself.
+            chunk_ids = [chunk_id for chunk_id in observation.chunk_ids if chunk_id in valid_ids]
+            removed += len(chunk_ids) != len(observation.chunk_ids)
+            observations.append(
+                observation.model_copy(
+                    update={'text': f'Observed log text: {span}', 'log_excerpt': span, 'chunk_ids': chunk_ids}
+                )
+            )
         else:
             report.hypotheses.append(f'Unverified model claim: {observation.text}')
-            removed = True
+            removed += 1
     report.observations = observations
     if len(state['logs']) > 8000:
-        report.missing_information.append('Model context included only the first 8,000 log characters; deterministic parsing used the full submitted logs.')
-    report.potential_root_causes = [cause if cause.lower().startswith('hypothesis:') else f'Hypothesis: {cause}' for cause in report.potential_root_causes]
-    if removed or state.get('insufficient') or not observations:
+        report.missing_information.append(
+            'Model context included only the first 8,000 log characters; deterministic parsing used the full submitted logs.'
+        )
+    report.potential_root_causes = [
+        cause if cause.lower().startswith('hypothesis:') else f'Hypothesis: {cause}'
+        for cause in report.potential_root_causes
+    ]
+    claims = len(verified) + len(verified_external) + len(observations) + removed
+    if state.get('insufficient') or not observations or removed * 2 >= claims:
         report.confidence = 'low'
         report.confidence_explanation = 'Incident-specific evidence is insufficient to establish a root cause. Invalid citations or unverified observations were omitted where present.'
+    elif removed and report.confidence == 'high':
+        report.confidence = 'medium'
+        report.confidence_explanation += (
+            f' Downgraded from high: {removed} unsupported citation(s) or claim(s) were removed.'
+        )
     return report

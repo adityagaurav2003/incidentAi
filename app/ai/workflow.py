@@ -4,13 +4,12 @@ from langgraph.graph import END, START, StateGraph
 
 from app.ai.parsing import analyze
 from app.ai.reporting import generate, verify
-from app.core.config import get_settings
 from app.ai.tracing import trace_metadata
+from app.config import get_settings
 
 
 class State(TypedDict, total=False):
     logs: str
-    owner_id: str
     investigation_id: str
     analysis: dict
     internal: list
@@ -29,8 +28,10 @@ def build_graph(retrieve, save, web_search=None):
         return {'analysis': analyze(state['logs'])}
 
     def retrieve_internal_evidence(state):
+        # First pass: labelled categories, error identifiers and the top failure lines.
         analysis = state['analysis']
-        query = ' '.join(analysis['technical_terms'] + analysis['errors']) or state['logs'][:1000]
+        parts = analysis['technical_terms'] + analysis['errors'] + analysis.get('error_lines', [])[:3]
+        query = ' '.join(parts) or state['logs'][:1000]
         return {'internal': retrieve(query), 'retried': False, 'external': []}
 
     def check_evidence_quality(state):
@@ -39,9 +40,16 @@ def build_graph(retrieve, save, web_search=None):
         return {'sufficient': sufficient, 'insufficient': not sufficient}
 
     def retry_internal_retrieval(state):
-        terms = state['analysis']['technical_terms']
-        query = terms[0] if terms else ' '.join(state['analysis']['errors']) or state['logs'][:300]
-        return {'internal': retrieve(query), 'retried': True}
+        # Second pass uses a different signal: the failure lines as natural text,
+        # falling back to the end of the log, where the fatal error usually is.
+        lines = state['analysis'].get('error_lines', [])
+        query = '\n'.join(lines) if lines else state['logs'][-1500:]
+        merged = {item['chunk_id']: item for item in state['internal']}
+        for item in retrieve(query):
+            if item['chunk_id'] not in merged or item['score'] > merged[item['chunk_id']]['score']:
+                merged[item['chunk_id']] = item
+        best = sorted(merged.values(), key=lambda item: -item['score'])[: get_settings().rag_top_k]
+        return {'internal': best, 'retried': True}
 
     def route(state):
         if state['sufficient']:
@@ -56,7 +64,8 @@ def build_graph(retrieve, save, web_search=None):
         return {'report': generate(state).model_dump(mode='json')}
 
     def verify_evidence(state):
-        from app.schemas.investigation import Report
+        from app.schemas import Report
+
         return {'report': verify(Report.model_validate(state['report']), state).model_dump(mode='json')}
 
     def save_report(state):
@@ -64,7 +73,15 @@ def build_graph(retrieve, save, web_search=None):
         return {}
 
     graph = StateGraph(State)
-    for name, fn in [('analyze_logs', analyze_logs), ('retrieve_internal_evidence', retrieve_internal_evidence), ('check_evidence_quality', check_evidence_quality), ('retry_internal_retrieval', retry_internal_retrieval), ('investigate_root_cause', investigate_root_cause), ('verify_evidence', verify_evidence), ('save_report', save_report)]:
+    for name, fn in [
+        ('analyze_logs', analyze_logs),
+        ('retrieve_internal_evidence', retrieve_internal_evidence),
+        ('check_evidence_quality', check_evidence_quality),
+        ('retry_internal_retrieval', retry_internal_retrieval),
+        ('investigate_root_cause', investigate_root_cause),
+        ('verify_evidence', verify_evidence),
+        ('save_report', save_report),
+    ]:
         graph.add_node(name, fn)
     targets = ['investigate_root_cause', 'retry_internal_retrieval']
     if web_search:

@@ -12,7 +12,7 @@ services:
       - key: CHAT_MODEL
         value: "gpt-4.1-mini"
       - key: MAX_OUTPUT_TOKENS
-        value: "1200"
+        value: "2500"
       - key: WEB_SEARCH_ENABLED
         value: "true"
       - key: LANGSMITH_TRACING

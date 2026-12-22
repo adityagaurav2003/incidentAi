@@ -5,6 +5,7 @@ import pytesseract
 from fastapi import HTTPException
 from langsmith import traceable
 from PIL import Image, ImageOps, UnidentifiedImageError
+
 from app.ai.tracing import trace_metadata
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -31,11 +32,16 @@ def extract(data: bytes) -> dict:
                 text = pytesseract.image_to_string(image, config='--psm 6', timeout=10).strip()
         if len(text) > 100000:
             raise HTTPException(413, 'Extracted text exceeds the incident log limit')
-        return {'text': text, 'warning': None if text else 'No readable text found. Try a sharper image or enter logs manually.'}
+        return {
+            'text': text,
+            'warning': None if text else 'No readable text found. Try a sharper image or enter logs manually.',
+        }
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise HTTPException(413, 'Image exceeds safe decoding limits') from None
     except pytesseract.TesseractNotFoundError:
-        raise HTTPException(503, 'Tesseract is not installed; use the Docker image or install Tesseract locally') from None
+        raise HTTPException(
+            503, 'Tesseract is not installed; use the Docker image or install Tesseract locally'
+        ) from None
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
         raise HTTPException(422, 'Invalid or corrupted image') from None
     except (RuntimeError, pytesseract.TesseractError):

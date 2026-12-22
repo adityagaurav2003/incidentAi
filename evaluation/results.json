@@ -1,27 +1,95 @@
 {
-  "mode": "demo_lexical",
+  "mode": "live_openai_pgvector",
+  "embedding_model": "text-embedding-3-small",
+  "relevance_threshold": 0.35,
+  "labeled_examples": 31,
+  "hits": 31,
+  "recall_at_1": 0.871,
   "recall_at_3": 1.0,
-  "hits": 10,
-  "labeled_examples": 10,
+  "mrr": 0.9355,
+  "by_style": {
+    "direct": {
+      "examples": 10,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "mrr": 1.0
+    },
+    "paraphrase": {
+      "examples": 10,
+      "recall_at_1": 0.6,
+      "recall_at_3": 1.0,
+      "mrr": 0.8
+    },
+    "real_log": {
+      "examples": 11,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "mrr": 1.0
+    }
+  },
+  "negative_examples": 6,
+  "negative_rejection_rate": 1.0,
   "misses": [],
   "unmatched_examples": [
     {
       "query": "TLS certificate validation failed in custom payment library",
-      "top_score": 0.25,
+      "top_score": 0.2712,
       "sources": [
-        "node_memory_oom.md",
-        "rabbitmq_consumer_failures.md",
-        "redis_connection_failures.md"
-      ]
+        "jwt_authentication_errors.md",
+        "api_gateway_timeouts.md",
+        "rabbitmq_consumer_failures.md"
+      ],
+      "rejected": true
     },
     {
       "query": "Unexpected image rendering artifacts in custom shader",
-      "top_score": 0.2857142857142857,
+      "top_score": 0.1611,
       "sources": [
+        "node_memory_oom.md",
+        "high_cpu_event_loop.md",
+        "docker_container_crashes.md"
+      ],
+      "rejected": true
+    },
+    {
+      "query": "ssl.SSLCertVerificationError: certificate verify failed: unable to get local issuer certificate",
+      "top_score": 0.2781,
+      "sources": [
+        "jwt_authentication_errors.md",
+        "redis_connection_failures.md",
+        "rabbitmq_consumer_failures.md"
+      ],
+      "rejected": true
+    },
+    {
+      "query": "java.lang.NoClassDefFoundError: org/slf4j/LoggerFactory at startup",
+      "top_score": 0.2889,
+      "sources": [
+        "jwt_authentication_errors.md",
         "docker_container_crashes.md",
+        "rabbitmq_consumer_failures.md"
+      ],
+      "rejected": true
+    },
+    {
+      "query": "DNS lookup failed: getaddrinfo ENOTFOUND payments.internal",
+      "top_score": 0.2571,
+      "sources": [
+        "redis_connection_failures.md",
         "api_gateway_timeouts.md",
-        "high_cpu_event_loop.md"
-      ]
+        "jwt_authentication_errors.md"
+      ],
+      "rejected": true
+    },
+    {
+      "query": "disk full: No space left on device while writing log file",
+      "top_score": 0.2864,
+      "sources": [
+        "high_cpu_event_loop.md",
+        "node_memory_oom.md",
+        "docker_container_crashes.md"
+      ],
+      "rejected": true
     }
   ]
 }

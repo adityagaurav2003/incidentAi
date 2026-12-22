@@ -1,5 +1,7 @@
-"""OpenAI web search restricted to official documentation and fixed technical queries."""
+"""OpenAI web search restricted to official documentation and identifier-only queries."""
+
 import logging
+import re
 from time import perf_counter
 from urllib.parse import urlsplit, urlunsplit
 
@@ -7,18 +9,56 @@ import httpx
 from langsmith import traceable
 
 from app.ai.parsing import PATTERNS
-from app.core.config import get_settings
 from app.ai.tracing import trace_metadata
+from app.config import get_settings
 
 logger = logging.getLogger(__name__)
-OFFICIAL_DOMAINS = ['postgresql.org', 'fastapi.tiangolo.com', 'docs.sqlalchemy.org', 'nodejs.org', 'docs.docker.com', 'redis.io', 'rabbitmq.com', 'developer.mozilla.org', 'pyjwt.readthedocs.io']
+OFFICIAL_DOMAINS = [
+    'postgresql.org',
+    'fastapi.tiangolo.com',
+    'docs.sqlalchemy.org',
+    'nodejs.org',
+    'docs.docker.com',
+    'redis.io',
+    'rabbitmq.com',
+    'developer.mozilla.org',
+    'pyjwt.readthedocs.io',
+    'docs.python.org',
+    'kubernetes.io',
+    'nginx.org',
+    'openssl.org',
+    'mysql.com',
+    'mongodb.com',
+    'docs.aws.amazon.com',
+    'learn.microsoft.com',
+    'cloud.google.com',
+    'docs.oracle.com',
+    'go.dev',
+    'docs.spring.io',
+    'kafka.apache.org',
+    'elastic.co',
+    'grafana.com',
+    'prometheus.io',
+]
+MAX_QUERIES = 3
+# Accept only what parsing.ERROR_ID / HTTP_STATUS produce: identifier-shaped tokens.
+SAFE_IDENTIFIER = re.compile(r'^(?:[A-Za-z][A-Za-z0-9_]{2,60}|HTTP [45]\d{2}|SQLSTATE\s?[0-9A-Z]{5})$')
 
 
 def safe_queries(analysis: dict) -> list[str]:
-    # Nothing from raw logs, hostnames, URLs, tokens, or arbitrary model output is copied.
-    # Unknown technical terms are discarded rather than attempting fallible redaction.
+    """Build queries from known categories plus generic error identifiers.
+
+    Nothing from raw log lines, hostnames, URLs, paths, tokens or model output is
+    sent; only identifier-shaped values such as `SSLCertVerificationError` or
+    `ECONNRESET`. That lets the fallback help with failures no runbook covers.
+    """
     terms = [term for term in analysis.get('technical_terms', []) if term in PATTERNS]
-    return [f'{term} troubleshooting official documentation' for term in dict.fromkeys(terms)][:2]
+    queries = [f'{term} troubleshooting' for term in dict.fromkeys(terms)]
+    identifiers = [value for value in dict.fromkeys(analysis.get('errors', [])) if SAFE_IDENTIFIER.match(value)]
+    # Specific identifiers (exception classes, errno codes) beat bare HTTP statuses.
+    identifiers.sort(key=lambda value: value.startswith('HTTP '))
+    queries += [f'{value} error cause and fix' for value in identifiers]
+    return queries[:MAX_QUERIES]
 
 
 def official_url(value: str) -> str | None:
@@ -51,10 +91,16 @@ def search(analysis: dict) -> list[dict]:
                 json={
                     'model': s.chat_model,
                     'store': False,
-                    'input': 'Search official documentation for: ' + '; '.join(queries)
-                        + '. Give a brief troubleshooting summary with citations.',
-                    'tools': [{'type': 'web_search', 'search_context_size': 'low',
-                               'filters': {'allowed_domains': OFFICIAL_DOMAINS}}],
+                    'input': 'Search official documentation for: '
+                    + '; '.join(queries)
+                    + '. Give a brief troubleshooting summary with citations.',
+                    'tools': [
+                        {
+                            'type': 'web_search',
+                            'search_context_size': 'low',
+                            'filters': {'allowed_domains': OFFICIAL_DOMAINS},
+                        }
+                    ],
                     'tool_choice': 'required',
                     'max_tool_calls': 1,
                     'max_output_tokens': 600,
@@ -79,6 +125,7 @@ def search(analysis: dict) -> list[dict]:
                             }
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         logger.warning('External documentation search unavailable')
-    trace_metadata(search_requests=1, search_results=len(results),
-                   search_latency_ms=round((perf_counter() - started) * 1000))
+    trace_metadata(
+        search_requests=1, search_results=len(results), search_latency_ms=round((perf_counter() - started) * 1000)
+    )
     return list(results.values())[:3]

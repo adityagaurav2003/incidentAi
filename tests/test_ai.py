@@ -1,17 +1,17 @@
-from report_factory import sample_report
 from pathlib import Path
-from uuid import UUID, uuid4
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
+from report_factory import sample_report
 from sqlalchemy import func, select
 
 from app.ai import reporting
 from app.ai.parsing import analyze
 from app.ai.workflow import build_graph
-from app.core.config import get_settings
-from app.models import DocumentChunk, Incident, Investigation, KnowledgeDocument
-from app.schemas.investigation import InternalEvidence, Observation
+from app.config import get_settings
+from app.models import Incident, Investigation, KnowledgeDocument
+from app.schemas import InternalEvidence, Observation
 from app.services.knowledge import chunks, ingest, ingest_file, retrieve
 
 
@@ -24,48 +24,56 @@ def test_chunking_normalization():
 
 def test_evaluation_source_paths_are_portable():
     from evaluation.run_eval import source_name
+
     assert source_name('sample_docs/sql_deadlocks.md') == 'sql_deadlocks.md'
     assert source_name('sample_docs\\sql_deadlocks.md') == 'sql_deadlocks.md'
 
 
-def test_ingest_dedupe_and_retrieve(db, account):
-    user, _ = account()
+def test_ingest_dedupe_and_retrieve(db):
     doc = ingest_file(db, Path('sample_docs/sql_deadlocks.md'))
     same = ingest_file(db, Path('sample_docs/sql_deadlocks.md'))
     assert doc.id == same.id
     assert db.scalar(select(func.count()).select_from(KnowledgeDocument)) == 1
-    results = retrieve(db, 'SQL deadlock 40P01', UUID(user['id']))
+    results = retrieve(db, 'SQL deadlock 40P01')
     assert results and results[0]['document_id'] == str(doc.id)
-    assert retrieve(db, 'xyznotaword', UUID(user['id']))[0]['score'] == 0
+    assert retrieve(db, 'xyznotaword')[0]['score'] == 0
 
 
-def test_private_approved_history(db, account):
-    user, _ = account()
-    other, _ = account('other@example.com')
-    owner_id = UUID(user['id'])
-    incident = Incident(owner_id=owner_id, title='Timeout', description='', service='api', severity='low', logs='timeout')
+def test_history_visible_only_while_usable(db):
+    incident = Incident(title='Timeout', description='', service='api', severity='low', logs='timeout')
     db.add(incident)
     db.flush()
     investigation = Investigation(incident_id=incident.id, status='running', report={'mode': 'live'})
     db.add(investigation)
     db.flush()
     source = f'incident:{incident.id}:investigation:{investigation.id}'
-    ingest(db, 'Shared history', source, 'postgresql connection timeout solution', owner_id, incident.id)
+    ingest(db, 'Shared history', source, 'postgresql connection timeout solution', incident.id)
     db.flush()
-    assert not retrieve(db, 'postgresql', owner_id)
+    assert not retrieve(db, 'postgresql')
     investigation.status = 'awaiting_review'
     db.flush()
-    assert retrieve(db, 'postgresql', owner_id)
-    assert not retrieve(db, 'postgresql', uuid4())
-    assert not retrieve(db, 'postgresql', owner_id, runbooks_only=True)
+    assert retrieve(db, 'postgresql')
+    assert not retrieve(db, 'postgresql', runbooks_only=True)
     investigation.status = 'rejected'
     db.flush()
-    assert not retrieve(db, 'postgresql', owner_id)
+    assert not retrieve(db, 'postgresql')
 
 
 @pytest.mark.parametrize('enough,expected_calls', [(True, 1), (False, 2)])
 def test_graph_bounded_routing(enough, expected_calls):
-    retrieval = MagicMock(return_value=[{'score': 0.9, 'chunk_id': str(uuid4()), 'document_id': str(uuid4()), 'title': 'runbook', 'excerpt': 'timeout'}] if enough else [])
+    retrieval = MagicMock(
+        return_value=[
+            {
+                'score': 0.9,
+                'chunk_id': str(uuid4()),
+                'document_id': str(uuid4()),
+                'title': 'runbook',
+                'excerpt': 'timeout',
+            }
+        ]
+        if enough
+        else []
+    )
     save = MagicMock()
     state = build_graph(retrieval, save).invoke({'logs': 'ERROR connection timed out'}, config={'recursion_limit': 16})
     assert retrieval.call_count == expected_calls
@@ -77,9 +85,25 @@ def test_graph_bounded_routing(enough, expected_calls):
 def test_citation_verification():
     chunk_id, document_id = uuid4(), uuid4()
     report = sample_report()
-    report.internal_evidence = [InternalEvidence(title='Fake title', document_id=document_id, chunk_id=chunk_id, excerpt='deadlock detected'), InternalEvidence(title='Fabricated', document_id=uuid4(), chunk_id=uuid4(), excerpt='invented')]
-    report.observations = [Observation(text='A definitive root cause!', log_excerpt='ERROR', chunk_ids=[chunk_id]), Observation(text='Unsupported claim')]
-    state = {'logs': 'ERROR deadlock', 'internal': [{'title': 'Real title', 'document_id': str(document_id), 'chunk_id': str(chunk_id), 'excerpt': 'ERROR deadlock detected'}]}
+    report.internal_evidence = [
+        InternalEvidence(title='Fake title', document_id=document_id, chunk_id=chunk_id, excerpt='deadlock detected'),
+        InternalEvidence(title='Fabricated', document_id=uuid4(), chunk_id=uuid4(), excerpt='invented'),
+    ]
+    report.observations = [
+        Observation(text='A definitive root cause!', log_excerpt='ERROR', chunk_ids=[chunk_id]),
+        Observation(text='Unsupported claim'),
+    ]
+    state = {
+        'logs': 'ERROR deadlock',
+        'internal': [
+            {
+                'title': 'Real title',
+                'document_id': str(document_id),
+                'chunk_id': str(chunk_id),
+                'excerpt': 'ERROR deadlock detected',
+            }
+        ],
+    }
     verified = reporting.verify(report, state)
     assert len(verified.internal_evidence) == 1
     assert verified.internal_evidence[0].title == 'Real title'
@@ -98,9 +122,9 @@ def test_malformed_model_bounded_retry(monkeypatch):
     assert model.with_structured_output.return_value.invoke.call_count == 2
 
 
-def test_live_vector_retrieval_with_mocked_embeddings(db, account, monkeypatch):
+def test_live_vector_retrieval_with_mocked_embeddings(db, monkeypatch):
     from app.services import knowledge
-    user, _ = account()
+
     model = MagicMock()
     model.embed_documents.side_effect = lambda texts: [[1.0] + [0.0] * 1535 for _ in texts]
     model.embed_query.return_value = [1.0] + [0.0] * 1535
@@ -108,24 +132,121 @@ def test_live_vector_retrieval_with_mocked_embeddings(db, account, monkeypatch):
     doc = ingest(db, 'Vector runbook', 'sample', 'connection timeout')
     ingest(db, 'Vector runbook', 'sample', 'connection timeout')
     assert model.embed_documents.call_count == 1
-    results = retrieve(db, 'connection timeout', UUID(user['id']))
+    results = retrieve(db, 'connection timeout')
     assert results[0]['document_id'] == str(doc.id)
     assert results[0]['score'] == pytest.approx(1)
 
 
 def test_disabled_tracing():
     from app.ai.tracing import investigation_tracing
+
     with investigation_tracing('synthetic-investigation'):
         assert analyze('ERROR SQLSTATE 40P01 deadlock')['technical_terms'] == ['SQL deadlock']
 
 
 def test_trace_payload_redaction_and_unavailable_client(monkeypatch):
-    from app.ai import tracing
     from pydantic import SecretStr
-    safe = tracing.sanitize_run_ops([{'id': '123', 'name': 'analyze_logs', 'inputs': {'logs': 'secret'}, 'outputs': {'logs': 'secret'}, 'error': 'secret', 'serialized': {'secret': 'secret'}, 'extra': {'metadata': {'investigation_id': '123', 'logs': 'secret'}}}])
+
+    from app.ai import tracing
+
+    safe = tracing.sanitize_run_ops(
+        [
+            {
+                'id': '123',
+                'name': 'analyze_logs',
+                'inputs': {'logs': 'secret'},
+                'outputs': {'logs': 'secret'},
+                'error': 'secret',
+                'serialized': {'secret': 'secret'},
+                'extra': {'metadata': {'investigation_id': '123', 'logs': 'secret'}},
+            }
+        ]
+    )
     assert 'secret' not in str(safe)
     monkeypatch.setattr(get_settings(), 'langsmith_tracing', True)
     monkeypatch.setattr(get_settings(), 'langsmith_api_key', SecretStr('synthetic'))
     monkeypatch.setattr(tracing, 'Client', MagicMock(side_effect=RuntimeError('offline')))
     with tracing.investigation_tracing('123'):
         assert True
+
+
+def test_analysis_extracts_generic_errors_and_lines():
+    logs = (
+        '2026-12-01T10:00:00Z ERROR worker: ssl.SSLCertVerificationError: certificate verify failed\n'
+        '2026-12-01T10:00:01Z ERROR worker: ssl.SSLCertVerificationError: certificate verify failed\n'
+        'INFO request id=3f2a9c1e-0000-4000-8000-000000000001 ok\n'
+        'WARN connect ECONNRESET 10.0.0.5:443, HTTP 503 from upstream'
+    )
+    analysis = analyze(logs)
+    assert 'SSLCertVerificationError' in analysis['errors']
+    assert 'ECONNRESET' in analysis['errors'] and 'HTTP 503' in analysis['errors']
+    assert 'ERROR' not in analysis['errors']
+    assert analysis['error_lines'][0] == 'ERROR worker: ssl.SSLCertVerificationError: certificate verify failed'
+    assert not any('10.0.0.5' in line for line in analysis['error_lines'])
+    # Generic "unauthorized" is no longer mislabelled as a JWT problem.
+    assert analyze('HTTP 401 Unauthorized from S3')['technical_terms'] == []
+
+
+def test_retry_uses_a_different_query_and_keeps_best_results():
+    first = {'score': 0.1, 'chunk_id': 'a', 'document_id': 'd', 'title': 't', 'excerpt': 'x'}
+    second = {'score': 0.2, 'chunk_id': 'b', 'document_id': 'd', 'title': 't', 'excerpt': 'y'}
+    retrieval = MagicMock(side_effect=[[first], [second]])
+    state = build_graph(retrieval, MagicMock()).invoke(
+        {'logs': 'ERROR FooBarError: thing broke'}, config={'recursion_limit': 16}
+    )
+    queries = [call.args[0] for call in retrieval.call_args_list]
+    assert len(queries) == 2 and queries[0] != queries[1]
+    assert [item['chunk_id'] for item in state['internal']] == ['b', 'a']
+
+
+@pytest.mark.parametrize(
+    'excerpt,expected',
+    [
+        ('ERROR  connection   timed out', 'ERROR connection timed out'),
+        ('error connection timed out', 'ERROR connection timed out'),
+        ('"ERROR connection timed out."', 'ERROR connection timed out'),
+        (
+            'ERROR connection timed out after 30 seconds ... retrying pool checkout',
+            'ERROR connection timed out after 30 seconds',
+        ),
+        ('ERROR conection timed out after 30 seconds', 'ERROR connection timed out after 30 seconds'),
+        ('database is perfectly healthy', None),
+        ('', None),
+    ],
+)
+def test_locate_tolerates_formatting_but_not_invention(excerpt, expected):
+    source = 'INFO start\nERROR connection timed out after 30 seconds; retrying pool checkout\nINFO done'
+    span = reporting.locate(excerpt, source)
+    if expected is None:
+        assert span is None
+    else:
+        assert span is not None and span in source and span.lower().startswith(expected.lower()[:20])
+
+
+def test_verification_keeps_confidence_when_most_claims_hold():
+    chunk_id, document_id = uuid4(), uuid4()
+    report = sample_report()
+    report.confidence = 'high'
+    report.internal_evidence = [
+        InternalEvidence(title='t', document_id=document_id, chunk_id=chunk_id, excerpt='check  the pool size'),
+        InternalEvidence(title='f', document_id=uuid4(), chunk_id=uuid4(), excerpt='invented'),
+    ]
+    report.observations = [
+        Observation(text='timeout', log_excerpt='error connection timed out', chunk_ids=[chunk_id]),
+        Observation(text='deadlock', log_excerpt='SQL deadlock', chunk_ids=[chunk_id]),
+    ]
+    state = {
+        'logs': 'ERROR connection timed out\nERROR SQL deadlock 40P01',
+        'internal': [
+            {
+                'title': 'Pool',
+                'document_id': str(document_id),
+                'chunk_id': str(chunk_id),
+                'excerpt': 'Check the pool size first.',
+            }
+        ],
+    }
+    verified = reporting.verify(report, state)
+    assert [o.log_excerpt for o in verified.observations] == ['ERROR connection timed out', 'SQL deadlock']
+    assert verified.internal_evidence[0].excerpt == 'Check the pool size'
+    assert verified.confidence == 'medium'
