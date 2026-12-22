@@ -6,7 +6,6 @@ let incident = null,
   total = 0,
   poll = null,
   epoch = 0;
-let config = { web_search_enabled: false };
 const labels = {
   pending: 'Pending',
   running: 'Running',
@@ -103,10 +102,6 @@ async function openIncident(item) {
   $('incident-severity').textContent = item.severity;
   $('incident-description').textContent = item.description;
   $('incident-logs').textContent = item.logs;
-  // Opt-in: official documentation is searched only when the user ticks the box.
-  $('external-consent').checked = false;
-  $('external-consent').disabled = !config.web_search_enabled;
-  $('search-hint').hidden = config.web_search_enabled;
   await loadHistory();
   await loadIncidents();
 }
@@ -221,9 +216,7 @@ function showReport(row) {
       'External references',
       report.external_references.length
         ? 'Documentation context; not proof of this incident’s root cause.'
-        : row.status_history[0]?.allow_external_search
-          ? 'Official documentation search was allowed, but no references were needed or found.'
-          : 'Official documentation search was not enabled for this investigation.',
+        : 'No external references were needed or found.',
     );
     report.external_references.forEach(source => {
       const node = textNode('div', '', 'evidence');
@@ -339,7 +332,7 @@ $('investigate').addEventListener(
     try {
       const row = await api(`/incidents/${incident.id}/investigations`, {
         method: 'POST',
-        body: JSON.stringify({ allow_external_search: $('external-consent').checked }),
+        body: JSON.stringify({}),
       });
       message('');
       showReport(row);
@@ -381,7 +374,6 @@ document.querySelectorAll('[data-review]').forEach(button =>
   ),
 );
 async function initialize() {
-  config = await api('/config');
   $('mode').textContent = 'Live analysis';
   showForm();
   await loadIncidents();
