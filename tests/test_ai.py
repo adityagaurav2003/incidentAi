@@ -263,6 +263,29 @@ def test_locate_accepts_quotes_joining_non_adjacent_passages():
     quote = 'T1 ERROR redis ConnectionError: Error 111 connecting to cache:6379. Connection refused.\nT3 ERROR redis ConnectionError'
     assert reporting.locate(quote, logs) is not None
     runbook = '## Symptoms\nRedis failures degrade latency.\n\n## Example logs\nx\n\n## Possible causes\nWrong endpoint or stopped server.'
-    assert reporting.locate('Redis failures degrade latency.\n\nPossible causes\nWrong endpoint or stopped server.', runbook)
+    assert reporting.locate(
+        'Redis failures degrade latency.\n\nPossible causes\nWrong endpoint or stopped server.', runbook
+    )
     # Every part must be real: one invented line rejects the whole quote.
     assert reporting.locate('Redis failures degrade latency.\nRedis was deleted by an intern.', runbook) is None
+
+
+@pytest.mark.parametrize(
+    'missing,expected',
+    [
+        (['Transaction source code to confirm inconsistent lock ordering.'], 'medium'),
+        (['Heap profiling data to verify a memory leak.'], 'medium'),
+        (['Dashboard link for the on-call team.'], 'high'),
+        ([], 'high'),
+    ],
+)
+def test_high_confidence_capped_when_report_needs_confirmation(missing, expected):
+    report = sample_report()
+    report.confidence = 'high'
+    report.confidence_explanation = 'Logs show a deadlock.'
+    report.observations = [Observation(text='deadlock', log_excerpt='ERROR deadlock detected')]
+    report.missing_information = missing
+    verified = reporting.verify(report, {'logs': 'ERROR deadlock detected', 'internal': []})
+    assert verified.confidence == expected
+    if expected == 'medium':
+        assert 'Capped at medium' in verified.confidence_explanation
