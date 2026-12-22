@@ -161,3 +161,33 @@ def test_external_references_must_match_retrieved_sources():
     assert len(result.external_references) == 1
     assert result.external_references[0].title == 'PostgreSQL docs'
     assert result.internal_evidence == []
+
+
+@pytest.mark.parametrize(
+    'enabled,consent,results,note',
+    [
+        (False, True, [], 'turned off on the server'),
+        (True, False, [], 'not allowed'),
+        (True, True, [], 'returned no usable references'),
+    ],
+)
+def test_report_explains_missing_external_references(monkeypatch, enabled, consent, results, note):
+    import app.ai.workflow as workflow
+
+    monkeypatch.setattr(get_settings(), 'web_search_enabled', enabled)
+    monkeypatch.setattr(workflow, 'generate', lambda state: sample_report())
+    graph = build_graph(MagicMock(return_value=[]), lambda report: None, MagicMock(return_value=results))
+    report = graph.invoke({'logs': 'ERROR TLS failed', 'allow_external_search': consent})['report']
+    assert any(note in item for item in report['missing_information'])
+    assert report['confidence'] == 'low'
+    assert 'rests on the logs alone' in report['confidence_explanation']
+    assert 'were omitted' not in report['confidence_explanation']
+
+
+def test_no_search_note_when_internal_evidence_is_sufficient(monkeypatch):
+    import app.ai.workflow as workflow
+
+    monkeypatch.setattr(workflow, 'generate', lambda state: sample_report())
+    hit = [{'score': 0.9, 'chunk_id': 'c', 'document_id': 'd', 'title': 't', 'excerpt': 'x'}]
+    report = build_graph(MagicMock(return_value=hit), lambda r: None, MagicMock()).invoke({'logs': 'ERROR'})['report']
+    assert not any(item.startswith('Official documentation search') for item in report['missing_information'])

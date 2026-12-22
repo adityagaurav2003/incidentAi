@@ -59,6 +59,14 @@ def generate(state: dict) -> Report:
 
 
 MIN_FUZZY_LENGTH = 12
+SEARCH_NOTES = {
+    'disabled': 'Official documentation search is turned off on the server (WEB_SEARCH_ENABLED=false), '
+    'so no external documentation was consulted.',
+    'not_allowed': 'Official documentation search was not allowed for this investigation.',
+    'no_results': 'Official documentation search ran but returned no usable references '
+    '(no results, or the search service was unavailable).',
+    'used': 'Official documentation search returned references, but none were cited as supporting evidence.',
+}
 NEEDS_CONFIRMATION = re.compile(r'(?i)\b(confirm|verif|validat|rule out|pinpoint|determin|establish)')
 FUZZY_RATIO = 0.9
 _QUOTES = str.maketrans({'\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"', '`': "'"})
@@ -175,9 +183,20 @@ def verify(report: Report, state: dict) -> Report:
         for cause in report.potential_root_causes
     ]
     claims = len(verified) + len(verified_external) + len(observations) + removed
-    if state.get('insufficient') or not observations or removed * 2 >= claims:
+    if not report.external_references and state.get('search_status') in SEARCH_NOTES:
+        report.missing_information.append(SEARCH_NOTES[state['search_status']])
+    reasons = []
+    if state.get('insufficient'):
+        reasons.append(
+            'No runbook or past investigation matched these logs closely enough, so the diagnosis rests on the logs alone.'
+        )
+    if not observations:
+        reasons.append('No observation could be verified against the submitted logs.')
+    if removed and removed * 2 >= claims:
+        reasons.append(f'{removed} of {claims} citations or claims failed verification and were removed.')
+    if reasons:
         report.confidence = 'low'
-        report.confidence_explanation = 'Incident-specific evidence is insufficient to establish a root cause. Invalid citations or unverified observations were omitted where present.'
+        report.confidence_explanation = ' '.join(reasons)
     elif removed and report.confidence == 'high':
         report.confidence = 'medium'
         report.confidence_explanation += (

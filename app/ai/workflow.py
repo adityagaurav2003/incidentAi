@@ -18,6 +18,7 @@ class State(TypedDict, total=False):
     insufficient: bool
     retried: bool
     allow_external_search: bool
+    search_status: str
     report: dict
     previous_report: dict | None
     feedback: str
@@ -63,10 +64,25 @@ def build_graph(retrieve, save, web_search=None):
     def investigate_root_cause(state):
         return {'report': generate(state).model_dump(mode='json')}
 
+    def search_status(state):
+        # Why external references are (or are not) present; reported to the reader.
+        if state.get('search_status'):
+            return state['search_status']
+        if not state.get('insufficient'):
+            return 'not_needed'
+        if web_search and not state.get('allow_external_search'):
+            return 'not_allowed'
+        return 'disabled'
+
     def verify_evidence(state):
         from app.schemas import Report
 
-        return {'report': verify(Report.model_validate(state['report']), state).model_dump(mode='json')}
+        report = verify(Report.model_validate(state['report']), {**state, 'search_status': search_status(state)})
+        return {'report': report.model_dump(mode='json')}
+
+    def search_external_documentation(state):
+        results = web_search(state['analysis'])
+        return {'external': results, 'search_status': 'used' if results else 'no_results'}
 
     def save_report(state):
         save(state['report'])
@@ -85,7 +101,7 @@ def build_graph(retrieve, save, web_search=None):
         graph.add_node(name, fn)
     targets = ['investigate_root_cause', 'retry_internal_retrieval']
     if web_search:
-        graph.add_node('search_external_documentation', lambda state: {'external': web_search(state['analysis'])})
+        graph.add_node('search_external_documentation', search_external_documentation)
         graph.add_edge('search_external_documentation', 'investigate_root_cause')
         targets.append('search_external_documentation')
     graph.add_edge(START, 'analyze_logs')

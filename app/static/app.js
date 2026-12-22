@@ -216,7 +216,8 @@ function showReport(row) {
       'External references',
       report.external_references.length
         ? 'Documentation context; not proof of this incident’s root cause.'
-        : 'No external references were needed or found.',
+        : report.missing_information.find(item => item.startsWith('Official documentation search')) ||
+          'No external references were needed.',
     );
     report.external_references.forEach(source => {
       const node = textNode('div', '', 'evidence');
