@@ -220,7 +220,8 @@ def test_locate_tolerates_formatting_but_not_invention(excerpt, expected):
     if expected is None:
         assert span is None
     else:
-        assert span is not None and span in source and span.lower().startswith(expected.lower()[:20])
+        assert span is not None and all(line in source for line in span.split('\n'))
+        assert span.lower().startswith(expected.lower()[:20])
 
 
 def test_verification_keeps_confidence_when_most_claims_hold():
@@ -250,3 +251,18 @@ def test_verification_keeps_confidence_when_most_claims_hold():
     assert [o.log_excerpt for o in verified.observations] == ['ERROR connection timed out', 'SQL deadlock']
     assert verified.internal_evidence[0].excerpt == 'Check the pool size'
     assert verified.confidence == 'medium'
+
+
+def test_locate_accepts_quotes_joining_non_adjacent_passages():
+    # Real model output: three Redis errors quoted together, with other log lines between them.
+    logs = (
+        'T1 ERROR redis ConnectionError: Error 111 connecting to cache:6379. Connection refused.\n'
+        'T2 WARN session cache unavailable, falling back to database\n'
+        'T3 ERROR redis ConnectionError: Error 111 connecting to cache:6379. Connection refused.'
+    )
+    quote = 'T1 ERROR redis ConnectionError: Error 111 connecting to cache:6379. Connection refused.\nT3 ERROR redis ConnectionError'
+    assert reporting.locate(quote, logs) is not None
+    runbook = '## Symptoms\nRedis failures degrade latency.\n\n## Example logs\nx\n\n## Possible causes\nWrong endpoint or stopped server.'
+    assert reporting.locate('Redis failures degrade latency.\n\nPossible causes\nWrong endpoint or stopped server.', runbook)
+    # Every part must be real: one invented line rejects the whole quote.
+    assert reporting.locate('Redis failures degrade latency.\nRedis was deleted by an intern.', runbook) is None
