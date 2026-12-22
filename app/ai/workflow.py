@@ -36,9 +36,16 @@ def build_graph(retrieve, save, web_search=None):
         return {'internal': retrieve(query), 'retried': False, 'external': []}
 
     def check_evidence_quality(state):
-        sufficient = any(item['score'] >= get_settings().relevance_threshold for item in state['internal'])
+        settings = get_settings()
+        # Unrelated past investigations are dropped so they neither count as evidence nor crowd out runbooks.
+        internal = [
+            item
+            for item in state['internal']
+            if item.get('kind') != 'history' or item['score'] >= settings.history_relevance_threshold
+        ]
+        sufficient = any(item['score'] >= settings.relevance_threshold for item in internal)
         trace_metadata(evidence_sufficient=sufficient, external_search_allowed=bool(state.get('allow_external_search')))
-        return {'sufficient': sufficient, 'insufficient': not sufficient}
+        return {'internal': internal, 'sufficient': sufficient, 'insufficient': not sufficient}
 
     def retry_internal_retrieval(state):
         # Second pass uses a different signal: the failure lines as natural text,

@@ -134,7 +134,9 @@ def test_failure_is_logged_with_traceback(client, worker, monkeypatch, caplog):
     assert 'invalid report twice' in last['error']
 
 
-@pytest.mark.parametrize('body,expected', [({}, True), ({'allow_external_search': False}, False), ({'allow_external_search': True}, True)])
+@pytest.mark.parametrize(
+    'body,expected', [({}, True), ({'allow_external_search': False}, False), ({'allow_external_search': True}, True)]
+)
 def test_official_search_runs_by_default(client, monkeypatch, body, expected):
     monkeypatch.setattr(investigations, 'run', lambda investigation_id: None)
     incident = client.post('/api/v1/incidents', json={'title': 'T', 'service': 'api', 'logs': 'ERROR'}).json()

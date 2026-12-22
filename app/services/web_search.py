@@ -41,6 +41,8 @@ OFFICIAL_DOMAINS = [
     'prometheus.io',
 ]
 MAX_QUERIES = 3
+# Forums on official domains are user posts, not documentation.
+COMMUNITY_SUBDOMAINS = {'discuss', 'forum', 'forums', 'community', 'answers'}
 # Accept only what parsing.ERROR_ID / HTTP_STATUS produce: identifier-shaped tokens.
 SAFE_IDENTIFIER = re.compile(r'^(?:[A-Za-z][A-Za-z0-9_]{2,60}|HTTP [45]\d{2}|SQLSTATE\s?[0-9A-Z]{5})$')
 
@@ -69,9 +71,29 @@ def official_url(value: str) -> str | None:
             return None
         if not any(host == domain or host.endswith('.' + domain) for domain in OFFICIAL_DOMAINS):
             return None
+        if host.split('.')[0] in COMMUNITY_SUBDOMAINS:
+            return None
         return urlunsplit(('https', host, parts.path, '', ''))
     except ValueError:
         return None
+
+
+MARKDOWN_LINK = re.compile(r'\(?\[([^\]]*)\]\([^)]*\)\)?')
+
+
+def cited_passage(text: str, start: int | None, limit: int = 800) -> str:
+    """The paragraph a citation supports, without markdown links, so it can be quoted verbatim."""
+    if isinstance(start, int) and 0 < start <= len(text):
+        text = text[text.rfind('\n\n', 0, start) + 1 : start]
+    text = MARKDOWN_LINK.sub('', text).replace('\ufffd', '').replace('\u2022', '')
+    return re.sub(r'[ \t]+', ' ', text).strip(' \n-*')[:limit]
+
+
+def _error_message(response: httpx.Response) -> str:
+    try:
+        return str(response.json()['error']['message'])[:300]
+    except (ValueError, KeyError, TypeError):
+        return ''
 
 
 @traceable(name='official_documentation_search', run_type='tool')
@@ -84,12 +106,12 @@ def search(analysis: dict) -> list[dict]:
     started = perf_counter()
     results = {}
     try:
-        with httpx.Client(timeout=httpx.Timeout(s.llm_timeout_seconds), follow_redirects=False) as client:
+        with httpx.Client(timeout=httpx.Timeout(max(s.llm_timeout_seconds, 60)), follow_redirects=False) as client:
             response = client.post(
                 'https://api.openai.com/v1/responses',
                 headers={'Authorization': f'Bearer {s.openai_api_key.get_secret_value()}'},
                 json={
-                    'model': s.chat_model,
+                    'model': s.search_model,
                     'store': False,
                     'input': 'Search official documentation for: '
                     + '; '.join(queries)
@@ -106,6 +128,11 @@ def search(analysis: dict) -> list[dict]:
                     'max_output_tokens': 600,
                 },
             )
+            if response.is_error:
+                # Surface the provider's reason (e.g. an unsupported model); it contains no secrets or logs.
+                logger.warning(
+                    'Documentation search failed (HTTP %s): %s', response.status_code, _error_message(response)
+                )
             response.raise_for_status()
             for output in response.json().get('output', []):
                 if output.get('type') != 'message':
@@ -117,11 +144,17 @@ def search(analysis: dict) -> list[dict]:
                         if citation.get('type') != 'url_citation':
                             continue
                         url = official_url(citation.get('url', ''))
-                        if url:
+                        if not url:
+                            continue
+                        excerpt = cited_passage(str(content.get('text', '')), citation.get('start_index'))
+                        if url in results:
+                            if excerpt not in results[url]['excerpt']:
+                                results[url]['excerpt'] = (results[url]['excerpt'] + '\n' + excerpt)[:2000]
+                        else:
                             results[url] = {
                                 'title': str(citation.get('title', 'Official documentation'))[:200],
                                 'url': url,
-                                'excerpt': str(content.get('text', ''))[:2000],
+                                'excerpt': excerpt,
                             }
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         logger.warning('External documentation search unavailable')

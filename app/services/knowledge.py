@@ -122,7 +122,14 @@ def retrieve(db: Session, query: str, k: int | None = None, runbooks_only: bool 
     )
     rows = [(max(0.0, 1 - float(d)), c, doc) for c, doc, d in result]
     return [
-        {'title': d.title, 'document_id': str(d.id), 'chunk_id': str(c.id), 'excerpt': c.content, 'score': score}
+        {
+            'title': d.title,
+            'document_id': str(d.id),
+            'chunk_id': str(c.id),
+            'excerpt': c.content,
+            'score': score,
+            'kind': 'history' if d.incident_id else 'runbook',
+        }
         for score, c, d in rows
     ]
 

@@ -12,7 +12,7 @@ from app.ai.parsing import analyze
 from app.ai.reporting import verify
 from app.ai.workflow import build_graph
 from app.config import get_settings
-from app.schemas import ExternalReference
+from app.schemas import ExternalReference, Observation
 from app.services import ocr, web_search
 
 
@@ -82,6 +82,8 @@ def test_safe_queries_cover_errors_without_runbook():
         web_search.official_url('https://www.postgresql.org/docs/current/?secret=abc')
         == 'https://www.postgresql.org/docs/current/'
     )
+    assert web_search.official_url('https://discuss.elastic.co/t/123') is None
+    assert web_search.official_url('https://www.elastic.co/docs/x') == 'https://www.elastic.co/docs/x'
     for url in [
         'http://postgresql.org/docs',
         'https://postgresql.org.evil.test/',
@@ -191,3 +193,61 @@ def test_no_search_note_when_internal_evidence_is_sufficient(monkeypatch):
     hit = [{'score': 0.9, 'chunk_id': 'c', 'document_id': 'd', 'title': 't', 'excerpt': 'x'}]
     report = build_graph(MagicMock(return_value=hit), lambda r: None, MagicMock()).invoke({'logs': 'ERROR'})['report']
     assert not any(item.startswith('Official documentation search') for item in report['missing_information'])
+
+
+@pytest.mark.parametrize('score,searched', [(0.45, True), (0.7, False)])
+def test_unrelated_history_does_not_block_documentation_search(monkeypatch, score, searched):
+    import app.ai.workflow as workflow
+
+    monkeypatch.setattr(get_settings(), 'web_search_enabled', True)
+    monkeypatch.setattr(workflow, 'generate', lambda state: sample_report())
+    history = [
+        {
+            'score': score,
+            'chunk_id': 'h',
+            'document_id': 'd',
+            'title': 'Old incident',
+            'excerpt': 'x',
+            'kind': 'history',
+        }
+    ]
+    search = MagicMock(return_value=[])
+    state = build_graph(MagicMock(return_value=history), lambda r: None, search).invoke(
+        {'logs': 'ERROR ClusterBlockException', 'allow_external_search': True}
+    )
+    assert search.called is searched
+    assert bool(state['internal']) is not searched
+
+
+def test_documentation_backed_report_is_not_forced_low(monkeypatch):
+    import app.ai.workflow as workflow
+
+    def generate(state):
+        report = sample_report()
+        report.confidence = 'high'
+        report.observations = [Observation(text='o', log_excerpt='ERROR ClusterBlockException')]
+        report.external_references = [
+            ExternalReference(title='t', url='https://www.elastic.co/docs/x', excerpt='read-only block')
+        ]
+        return report
+
+    monkeypatch.setattr(get_settings(), 'web_search_enabled', True)
+    monkeypatch.setattr(workflow, 'generate', generate)
+    docs = [
+        {'title': 'Elastic docs', 'url': 'https://www.elastic.co/docs/x', 'excerpt': 'The index has a read-only block.'}
+    ]
+    graph = build_graph(MagicMock(return_value=[]), lambda r: None, MagicMock(return_value=docs))
+    report = graph.invoke({'logs': 'ERROR ClusterBlockException', 'allow_external_search': True})['report']
+    assert report['confidence'] == 'medium'
+    assert 'official documentation' in report['confidence_explanation']
+
+
+def test_cited_passage_is_the_paragraph_before_the_citation():
+    text = (
+        'Intro paragraph.\n\n'
+        '- Disk pressure sets a read-only block. ([elastic.co](https://www.elastic.co/docs/a))\n\n'
+        'Other paragraph.'
+    )
+    start = text.index('([elastic.co]')
+    assert web_search.cited_passage(text, start) == 'Disk pressure sets a read-only block.'
+    assert 'https://' not in web_search.cited_passage(text, None)

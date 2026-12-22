@@ -10,11 +10,16 @@ class Settings(BaseSettings):
     database_url: str
     openai_api_key: SecretStr = SecretStr('')
     chat_model: str = 'gpt-4.1-mini'
+    # Web search restricted to official domains needs a model that supports domain filters.
+    search_model: str = 'gpt-4.1'
     embedding_model: str = 'text-embedding-3-small'
     rag_top_k: int = Field(default=3, ge=1, le=5)
     relevance_threshold: float = Field(default=0.35, ge=0, le=1)
+    # Past investigations share log formatting with any new incident, so they need a higher bar
+    # (measured: related history 0.60-0.81, unrelated history 0.37-0.50).
+    history_relevance_threshold: float = Field(default=0.55, ge=0, le=1)
     max_output_tokens: int = Field(default=2500, ge=200, le=4000)
-    llm_timeout_seconds: int = Field(default=30, ge=1, le=60)
+    llm_timeout_seconds: int = Field(default=60, ge=1, le=120)
     langsmith_tracing: bool = True
     langsmith_api_key: SecretStr = SecretStr('')
     langsmith_project: str = 'IncidentAI'

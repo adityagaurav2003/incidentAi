@@ -162,9 +162,8 @@ def verify(report: Report, state: dict) -> Report:
         span = locate(observation.log_excerpt, state['logs'])
         if span:
             # Use the matched log text as the finding; a model's paraphrase may overstate support.
-            # Links to evidence that failed verification are dropped, not the observation itself.
+            # Links to unverified evidence are dropped silently: the log quote itself is what was verified.
             chunk_ids = [chunk_id for chunk_id in observation.chunk_ids if chunk_id in valid_ids]
-            removed += len(chunk_ids) != len(observation.chunk_ids)
             observations.append(
                 observation.model_copy(
                     update={'text': f'Observed log text: {span}', 'log_excerpt': span, 'chunk_ids': chunk_ids}
@@ -186,7 +185,7 @@ def verify(report: Report, state: dict) -> Report:
     if not report.external_references and state.get('search_status') in SEARCH_NOTES:
         report.missing_information.append(SEARCH_NOTES[state['search_status']])
     reasons = []
-    if state.get('insufficient'):
+    if state.get('insufficient') and not verified_external:
         reasons.append(
             'No runbook or past investigation matched these logs closely enough, so the diagnosis rests on the logs alone.'
         )
@@ -197,6 +196,12 @@ def verify(report: Report, state: dict) -> Report:
     if reasons:
         report.confidence = 'low'
         report.confidence_explanation = ' '.join(reasons)
+    elif state.get('insufficient') and report.confidence == 'high':
+        # Official documentation explains the error but does not prove this incident's cause.
+        report.confidence = 'medium'
+        report.confidence_explanation = (
+            'No runbook or past investigation matched; the diagnosis rests on the logs and official documentation.'
+        )
     elif removed and report.confidence == 'high':
         report.confidence = 'medium'
         report.confidence_explanation += (

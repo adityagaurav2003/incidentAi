@@ -289,3 +289,15 @@ def test_high_confidence_capped_when_report_needs_confirmation(missing, expected
     assert verified.confidence == expected
     if expected == 'medium':
         assert 'Capped at medium' in verified.confidence_explanation
+
+
+def test_observation_linked_to_unverified_chunk_is_not_a_failed_claim():
+    report = sample_report()
+    report.confidence = 'medium'
+    report.confidence_explanation = 'Logs are clear.'
+    report.internal_evidence = []
+    report.observations = [Observation(text='o', log_excerpt=f'ERROR line {i}', chunk_ids=[uuid4()]) for i in range(5)]
+    logs = '\n'.join(f'ERROR line {i}' for i in range(5))
+    verified = reporting.verify(report, {'logs': logs, 'internal': []})
+    assert len(verified.observations) == 5 and all(not o.chunk_ids for o in verified.observations)
+    assert verified.confidence == 'medium'
