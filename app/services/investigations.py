@@ -145,6 +145,12 @@ def run(investigation_id: UUID, session_factory=None):
             with investigation_tracing(str(item.id)):
                 graph.invoke(
                     {
+                        'incident': {
+                            'title': incident.title,
+                            'service': incident.service,
+                            'severity': incident.severity,
+                            'description': incident.description or '',
+                        },
                         'logs': incident.logs,
                         'investigation_id': str(item.id),
                         'allow_external_search': consent,

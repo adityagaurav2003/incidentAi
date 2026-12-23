@@ -9,6 +9,7 @@ from app.config import get_settings
 
 
 class State(TypedDict, total=False):
+    incident: dict
     logs: str
     investigation_id: str
     analysis: dict
@@ -37,19 +38,20 @@ def build_graph(retrieve, save, web_search=None):
 
     def check_evidence_quality(state):
         settings = get_settings()
-        # Unrelated past investigations are dropped so they neither count as evidence nor crowd out runbooks.
-        internal = [
-            item
-            for item in state['internal']
-            if item.get('kind') != 'history' or item['score'] >= settings.history_relevance_threshold
-        ]
-        # Without a recognised error category, a runbook only counts as a strong match.
-        bar = (
+        # Past investigations share log formatting with any new incident, and without a recognised error
+        # category a runbook can match on generic words; both then need a strong score. Evidence below
+        # its bar is dropped so the model cannot cite unrelated documents.
+        runbook_bar = (
             settings.relevance_threshold
             if state['analysis']['technical_terms']
             else settings.history_relevance_threshold
         )
-        sufficient = any(item['score'] >= bar for item in internal)
+        internal = [
+            item
+            for item in state['internal']
+            if item['score'] >= (settings.history_relevance_threshold if item.get('kind') == 'history' else runbook_bar)
+        ]
+        sufficient = bool(internal)
         trace_metadata(evidence_sufficient=sufficient, external_search_allowed=bool(state.get('allow_external_search')))
         return {'internal': internal, 'sufficient': sufficient, 'insufficient': not sufficient}
 

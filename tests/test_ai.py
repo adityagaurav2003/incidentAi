@@ -189,14 +189,16 @@ def test_analysis_extracts_generic_errors_and_lines():
 
 def test_retry_uses_a_different_query_and_keeps_best_results():
     first = {'score': 0.1, 'chunk_id': 'a', 'document_id': 'd', 'title': 't', 'excerpt': 'x'}
-    second = {'score': 0.2, 'chunk_id': 'b', 'document_id': 'd', 'title': 't', 'excerpt': 'y'}
-    retrieval = MagicMock(side_effect=[[first], [second]])
+    second = {'score': 0.6, 'chunk_id': 'b', 'document_id': 'd', 'title': 't', 'excerpt': 'y'}
+    rescored = {**first, 'score': 0.7}
+    retrieval = MagicMock(side_effect=[[first], [second, rescored]])
     state = build_graph(retrieval, MagicMock()).invoke(
         {'logs': 'ERROR FooBarError: thing broke'}, config={'recursion_limit': 16}
     )
     queries = [call.args[0] for call in retrieval.call_args_list]
     assert len(queries) == 2 and queries[0] != queries[1]
-    assert [item['chunk_id'] for item in state['internal']] == ['b', 'a']
+    # The retry keeps each chunk's best score; weak results never reach the model.
+    assert [(item['chunk_id'], item['score']) for item in state['internal']] == [('a', 0.7), ('b', 0.6)]
 
 
 @pytest.mark.parametrize(
@@ -301,3 +303,34 @@ def test_observation_linked_to_unverified_chunk_is_not_a_failed_claim():
     verified = reporting.verify(report, {'logs': logs, 'internal': []})
     assert len(verified.observations) == 5 and all(not o.chunk_ids for o in verified.observations)
     assert verified.confidence == 'medium'
+
+
+def test_focus_keeps_relevant_sentences_of_long_excerpts():
+    from types import SimpleNamespace
+
+    from app.ai.reporting import focus, locate
+
+    runbook = (Path(__file__).parents[1] / 'sample_docs' / 'jwt_authentication_errors.md').read_text(encoding='utf-8')
+    report = SimpleNamespace(
+        hypotheses=['Clock skew on node gw-3 makes JWT validation fail with ImmatureSignatureError.'],
+        detected_errors=['ImmatureSignatureError'],
+    )
+    excerpt = focus(runbook, report)
+    assert 'clock skew' in excerpt
+    assert 'Educational synthetic runbook' not in excerpt and '```' not in excerpt
+    assert locate(excerpt, runbook) is not None
+    assert focus('short quote', report) == 'short quote'
+
+
+def test_log_lines_pasted_into_a_runbook_quote_are_dropped_not_counted():
+    from app.ai.reporting import cite
+
+    runbook = '## Possible causes\nExpired tokens, clock skew, wrong issuer/audience.'
+    logs = 'WARN node=gw-3 jwt.exceptions.ImmatureSignatureError: The token is not yet valid (iat)'
+    mixed = 'jwt.exceptions.ImmatureSignatureError: The token is not yet valid (iat)\nExpired tokens, clock skew, wrong issuer/audience.'
+    assert cite(mixed, runbook, logs) == ('Expired tokens, clock skew, wrong issuer/audience', False)
+    assert cite('jwt.exceptions.ImmatureSignatureError: The token is not yet valid (iat)', runbook, logs) == (
+        None,
+        False,
+    )
+    assert cite('Restart the database to fix clock skew.', runbook, logs) == (None, True)

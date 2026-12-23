@@ -142,3 +142,29 @@ def test_official_search_runs_by_default(client, monkeypatch, body, expected):
     incident = client.post('/api/v1/incidents', json={'title': 'T', 'service': 'api', 'logs': 'ERROR'}).json()
     started = client.post(f'/api/v1/incidents/{incident["id"]}/investigations', json=body).json()
     assert started['status_history'][0]['allow_external_search'] is expected
+
+
+def test_incident_context_reaches_the_model(client, worker, monkeypatch):
+    from report_factory import sample_report
+
+    from app.ai import workflow
+
+    seen = {}
+    monkeypatch.setattr(workflow, 'generate', lambda state: seen.update(state['incident']) or sample_report())
+    incident = client.post(
+        '/api/v1/incidents',
+        json={
+            'title': 'Random 401s',
+            'service': 'auth-gateway',
+            'severity': 'high',
+            'description': 'We replaced node gw-3 this morning.',
+            'logs': 'ERROR jwt ImmatureSignatureError',
+        },
+    ).json()
+    client.post(f'/api/v1/incidents/{incident["id"]}/investigations', json={})
+    assert seen == {
+        'title': 'Random 401s',
+        'service': 'auth-gateway',
+        'severity': 'high',
+        'description': 'We replaced node gw-3 this morning.',
+    }

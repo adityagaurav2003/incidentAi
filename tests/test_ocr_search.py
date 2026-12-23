@@ -240,7 +240,7 @@ def test_runbook_without_known_category_needs_strong_match(monkeypatch, logs, sc
         {'logs': logs, 'allow_external_search': True}
     )
     assert search.called is searched
-    assert state['internal'] == runbook
+    assert state['internal'] == ([] if searched else runbook)
 
 
 def test_documentation_backed_report_is_not_forced_low(monkeypatch):
