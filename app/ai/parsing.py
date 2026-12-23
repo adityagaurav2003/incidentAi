@@ -28,6 +28,8 @@ ERROR_ID = re.compile(
     r'|[A-Z]+(?:_[A-Z]+)*_(?:FAILED|ERROR|DENIED|INVALID|TIMEOUT|REFUSED|EXCEEDED|NOT_FOUND|UNAVAILABLE)'
     r'|SQLSTATE\s?[0-9A-Z]{5}|[0-9]{2}P[0-9]{2})\b'
 )
+# Named error codes (e.g. MongoDB codeName=QueryExceededMemoryLimitNoDiskUseAllowed) are more specific than the class.
+CODE_NAME = re.compile(r'\b(?:codeName|error_code|errorCode|reason)[=:]\s*"?([A-Z][A-Za-z0-9_]{5,60})\b')
 HTTP_STATUS = re.compile(r'(?i)(?:\bHTTP(?:/\d(?:\.\d)?)?\s+|\bstatus(?:[ _]?code)?[=: ]\s*)([45]\d{2})\b')
 ERROR_LINE = re.compile(
     r'(?i)\b(error|fatal|critical|panic|exception|fail(ed|ure)?|timed?\s*out|refused|denied|unavailable|traceback)\b'
@@ -75,7 +77,7 @@ def detect_runtime(logs: str) -> str | None:
 
 
 def analyze(logs: str) -> dict:
-    errors = [match.group(0) for match in ERROR_ID.finditer(logs)]
+    errors = CODE_NAME.findall(logs) + [match.group(0) for match in ERROR_ID.finditer(logs)]
     errors += [f'HTTP {code}' for code in HTTP_STATUS.findall(logs)]
     services = re.findall(r'(?i)\b(?:service|app|component)[=:]\s*([\w.-]+)', logs)
     return {

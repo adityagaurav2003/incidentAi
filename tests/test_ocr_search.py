@@ -296,3 +296,13 @@ def test_search_query_names_the_runtime_only(logs, query):
     assert queries[0] == query
     assert 'IMG_1' not in str(queries) and '/srv/app' not in str(queries)
     assert not web_search.safe_queries({'errors': ['EMFILE'], 'runtime': 'evil.internal 10.0.0.1'})[0].count('evil')
+
+
+def test_named_error_codes_lead_the_search():
+    logs = (
+        'ERROR MongoServerError: Sort exceeded memory limit of 104857600 bytes '
+        'code=292 codeName=QueryExceededMemoryLimitNoDiskUseAllowed tenant=t_118'
+    )
+    queries = web_search.safe_queries(analyze(logs))
+    assert queries[0] == 'QueryExceededMemoryLimitNoDiskUseAllowed error cause and fix'
+    assert 't_118' not in str(queries)

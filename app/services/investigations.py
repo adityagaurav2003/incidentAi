@@ -98,7 +98,7 @@ def describe_failure(error: Exception) -> tuple[str, str]:
     if name == 'LengthFinishReasonError':
         return (
             'output_too_long',
-            'The report exceeded MAX_OUTPUT_TOKENS before it was complete. Increase MAX_OUTPUT_TOKENS (e.g. 2500) and retry.',
+            'The report exceeded MAX_OUTPUT_TOKENS before it was complete. Increase MAX_OUTPUT_TOKENS (e.g. 4000) and retry.',
         )
     if name == 'RateLimitError':
         return 'provider_rate_limit', 'The AI provider rate limit or billing quota was reached. Wait and retry.'

@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # (measured: related history 0.60-0.81, unrelated history 0.37-0.50). Runbooks need it too when
     # the logs match no known error category (an unrelated Kafka incident scored 0.47 on the RabbitMQ runbook).
     history_relevance_threshold: float = Field(default=0.55, ge=0, le=1)
-    max_output_tokens: int = Field(default=2500, ge=200, le=4000)
+    max_output_tokens: int = Field(default=4000, ge=200, le=8000)
     llm_timeout_seconds: int = Field(default=60, ge=1, le=120)
     langsmith_tracing: bool = True
     langsmith_api_key: SecretStr = SecretStr('')

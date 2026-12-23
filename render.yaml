@@ -14,7 +14,7 @@ services:
       - key: SEARCH_MODEL
         value: "gpt-4.1"
       - key: MAX_OUTPUT_TOKENS
-        value: "2500"
+        value: "4000"
       - key: WEB_SEARCH_ENABLED
         value: "true"
       - key: LANGSMITH_TRACING
