@@ -401,6 +401,11 @@ select {
   padding: 6px 10px;
   border-radius: 4px;
 }
+.timeline span.revision {
+  color: #1f4e6b;
+  background: #dcebf4;
+  font-weight: 600;
+}
 .report-section {
   border-top: 1px solid var(--border);
   padding-top: 6px;

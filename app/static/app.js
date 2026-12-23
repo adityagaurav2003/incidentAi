@@ -178,8 +178,13 @@ function showReport(row) {
   $('report-title').textContent = row.report ? 'Findings & next steps' : 'Building the evidence trail';
   $('investigation-status').textContent = labels[row.status] || row.status;
   $('investigation-status').dataset.status = row.status;
+  let revision = 0;
   $('status-history').replaceChildren(
-    ...row.status_history.map(event => textNode('span', labels[event.status] || event.status)),
+    ...row.status_history.map(event =>
+      event.feedback
+        ? textNode('span', `Revision ${++revision}: ${labels[event.status] || event.status}`, 'revision')
+        : textNode('span', labels[event.status] || event.status),
+    ),
   );
   const content = $('report-content');
   content.replaceChildren();
