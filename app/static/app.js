@@ -153,23 +153,44 @@ async function loadHistory() {
   }
 }
 // Long quotes (often a whole runbook) are shortened, with the full text one click away.
-function excerptNode(text, limit = 280) {
+function excerptNode(text, limit = 200) {
   if (text.length <= limit) return textNode('p', text);
   const details = textNode('details', '', 'excerpt');
   details.append(textNode('summary', text.slice(0, limit).trimEnd() + '…  Show full excerpt'), textNode('p', text));
   return details;
 }
-function section(title, items) {
+const shorten = (text, chars) => (text.length > chars ? text.slice(0, chars).trimEnd() + '…' : text);
+// Compact by default: the first `limit` items, each cut to `chars`; one button reveals everything.
+function section(title, items, limit = 2, chars = 220) {
   const div = textNode('section', '', 'report-section');
   div.append(textNode('h3', title));
-  if (Array.isArray(items)) {
-    if (!items.length) div.append(textNode('p', 'None established.'));
-    else {
-      const ul = document.createElement('ul');
-      items.forEach(item => ul.append(textNode('li', item)));
-      div.append(ul);
-    }
-  } else div.append(textNode('p', items));
+  const list = Array.isArray(items) ? items : [items];
+  if (!list.length) {
+    div.append(textNode('p', 'None established.'));
+    return div;
+  }
+  const body = Array.isArray(items) ? document.createElement('ul') : document.createElement('div');
+  const render = expanded => {
+    const shown = expanded ? list : list.slice(0, limit);
+    body.replaceChildren(
+      ...shown.map(item => textNode(Array.isArray(items) ? 'li' : 'p', expanded ? item : shorten(item, chars))),
+    );
+  };
+  render(false);
+  div.append(body);
+  const hidden = list.length - limit;
+  if (hidden > 0 || list.some(item => item.length > chars)) {
+    const more = hidden > 0 ? `Show ${hidden} more` : 'Show more';
+    const button = textNode('button', more, 'quiet show-more');
+    button.type = 'button';
+    let expanded = false;
+    button.addEventListener('click', () => {
+      expanded = !expanded;
+      render(expanded);
+      button.textContent = expanded ? 'Show less' : more;
+    });
+    div.append(button);
+  }
   return div;
 }
 function showReport(row) {
@@ -190,16 +211,20 @@ function showReport(row) {
   content.replaceChildren();
   const report = row.report;
   if (report) {
+    // Most useful first: what happened, how sure, the likely cause and what to do.
     content.append(
-      section('Incident summary', report.incident_summary),
-      section('Detected errors', report.detected_errors),
-      section('Potential root causes', report.potential_root_causes),
+      section('Incident summary', report.incident_summary, 1, 400),
+      section(`Confidence: ${report.confidence}`, report.confidence_explanation, 1, 200),
+      section('Most likely cause', report.hypotheses, 1, 400),
+      section('Suggested remediation', report.suggested_remediation, 2),
       section(
         'Evidence-backed observations',
         report.observations.map(x => x.text),
+        2,
+        180,
       ),
-      section('Hypotheses', report.hypotheses),
-      section(`Confidence: ${report.confidence}`, report.confidence_explanation),
+      section('Detected errors', report.detected_errors, 3),
+      section('Potential root causes', report.potential_root_causes, 2),
     );
     const sources = section(
       'Internal evidence',
@@ -242,9 +267,8 @@ function showReport(row) {
     });
     content.append(external);
     content.append(
-      section('Recommended diagnostic actions', report.diagnostic_actions),
-      section('Suggested remediation', report.suggested_remediation),
-      section('Missing information', report.missing_information),
+      section('Recommended diagnostic actions', report.diagnostic_actions, 2),
+      section('Missing information', report.missing_information, 2),
     );
   } else
     content.append(

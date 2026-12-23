@@ -275,3 +275,24 @@ def test_cited_passage_is_the_paragraph_before_the_citation():
     start = text.index('([elastic.co]')
     assert web_search.cited_passage(text, start) == 'Disk pressure sets a read-only block.'
     assert 'https://' not in web_search.cited_passage(text, None)
+
+
+@pytest.mark.parametrize(
+    'logs,query',
+    [
+        (
+            "Error: EMFILE: too many open files, open '/data/u/IMG_1.jpg'\nError: EMFILE: too many open files, uv_pipe_open",
+            'EMFILE Node.js error cause and fix',
+        ),
+        (
+            'Traceback (most recent call last):\n  File "/srv/app/main.py", line 4, in <module>\nOSError: EMFILE',
+            'OSError Python error cause and fix',
+        ),
+        ('ERROR EMFILE too many open files', 'EMFILE error cause and fix'),
+    ],
+)
+def test_search_query_names_the_runtime_only(logs, query):
+    queries = web_search.safe_queries(analyze(logs))
+    assert queries[0] == query
+    assert 'IMG_1' not in str(queries) and '/srv/app' not in str(queries)
+    assert not web_search.safe_queries({'errors': ['EMFILE'], 'runtime': 'evil.internal 10.0.0.1'})[0].count('evil')

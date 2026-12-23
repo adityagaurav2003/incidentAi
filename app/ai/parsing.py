@@ -60,6 +60,20 @@ def error_lines(logs: str, limit: int = 8) -> list[str]:
     return sorted(seen, key=lambda item: -seen[item])[:limit]
 
 
+# Fixed runtime names detected from log signatures; only the name (never log text) may reach search.
+RUNTIMES = {
+    'Node.js': r'\buv_[a-z_]+|\bnode:internal\b|\bnode_modules/|\(node:\d+\)',
+    'Python': r'Traceback \(most recent call last\)|File "[^"]+\.py", line \d+|\b_ssl\.c\b',
+    'Java': r'\bat (?:java|javax|org|com)\.[\w.$]+\(|\bjava\.lang\.|Exception in thread "',
+    'Go': r'\bgoroutine \d+ \[|\.go:\d+\b',
+    '.NET': r'\bSystem\.[A-Z]\w*Exception\b',
+}
+
+
+def detect_runtime(logs: str) -> str | None:
+    return next((name for name, pattern in RUNTIMES.items() if re.search(pattern, logs)), None)
+
+
 def analyze(logs: str) -> dict:
     errors = [match.group(0) for match in ERROR_ID.finditer(logs)]
     errors += [f'HTTP {code}' for code in HTTP_STATUS.findall(logs)]
@@ -71,4 +85,5 @@ def analyze(logs: str) -> dict:
         'timestamps': re.findall(r'\d{4}-\d\d-\d\d[T ][\d:.]+Z?', logs)[:10],
         'affected_services': list(dict.fromkeys(services))[:20],
         'repeated_failures': sum(bool(ERROR_LINE.search(line)) for line in logs.splitlines()),
+        'runtime': detect_runtime(logs),
     }

@@ -435,6 +435,15 @@ summary {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+.show-more {
+  padding: 0.2rem 0;
+  margin-top: 2px;
+  color: #0969da;
+}
+.show-more:hover {
+  color: #0550ae;
+  text-decoration: underline;
+}
 .evidence {
   border: 1px solid var(--border);
   border-left: 3px solid #8c959f;

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 from langsmith import traceable
 
-from app.ai.parsing import PATTERNS
+from app.ai.parsing import PATTERNS, RUNTIMES
 from app.ai.tracing import trace_metadata
 from app.config import get_settings
 
@@ -59,7 +59,11 @@ def safe_queries(analysis: dict) -> list[str]:
     identifiers = [value for value in dict.fromkeys(analysis.get('errors', [])) if SAFE_IDENTIFIER.match(value)]
     # Specific identifiers (exception classes, errno codes) beat bare HTTP statuses.
     identifiers.sort(key=lambda value: value.startswith('HTTP '))
-    queries += [f'{value} error cause and fix' for value in identifiers]
+    # The runtime name comes from a fixed list (parsing.RUNTIMES), so it reveals nothing about the logs.
+    runtime = analysis.get('runtime') if analysis.get('runtime') in RUNTIMES else None
+    queries += [
+        f'{value} {runtime} error cause and fix' if runtime else f'{value} error cause and fix' for value in identifiers
+    ]
     return queries[:MAX_QUERIES]
 
 
