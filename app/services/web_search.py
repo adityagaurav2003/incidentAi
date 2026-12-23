@@ -75,7 +75,8 @@ def official_url(value: str) -> str | None:
             return None
         if not any(host == domain or host.endswith('.' + domain) for domain in OFFICIAL_DOMAINS):
             return None
-        if host.split('.')[0] in COMMUNITY_SUBDOMAINS:
+        # Forums live on subdomains (discuss.elastic.co) or paths (mongodb.com/community/forums/...).
+        if host.split('.')[0] in COMMUNITY_SUBDOMAINS or COMMUNITY_SUBDOMAINS & set(parts.path.lower().split('/')):
             return None
         return urlunsplit(('https', host, parts.path, '', ''))
     except ValueError:

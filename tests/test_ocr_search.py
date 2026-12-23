@@ -83,6 +83,8 @@ def test_safe_queries_cover_errors_without_runbook():
         == 'https://www.postgresql.org/docs/current/'
     )
     assert web_search.official_url('https://discuss.elastic.co/t/123') is None
+    assert web_search.official_url('https://www.mongodb.com/community/forums/t/sort-exceeded/298792') is None
+    assert web_search.official_url('https://www.mongodb.com/docs/manual/reference/limits/')
     assert web_search.official_url('https://www.elastic.co/docs/x') == 'https://www.elastic.co/docs/x'
     for url in [
         'http://postgresql.org/docs',
