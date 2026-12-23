@@ -16,7 +16,8 @@ class Settings(BaseSettings):
     rag_top_k: int = Field(default=3, ge=1, le=5)
     relevance_threshold: float = Field(default=0.35, ge=0, le=1)
     # Past investigations share log formatting with any new incident, so they need a higher bar
-    # (measured: related history 0.60-0.81, unrelated history 0.37-0.50).
+    # (measured: related history 0.60-0.81, unrelated history 0.37-0.50). Runbooks need it too when
+    # the logs match no known error category (an unrelated Kafka incident scored 0.47 on the RabbitMQ runbook).
     history_relevance_threshold: float = Field(default=0.55, ge=0, le=1)
     max_output_tokens: int = Field(default=2500, ge=200, le=4000)
     llm_timeout_seconds: int = Field(default=60, ge=1, le=120)

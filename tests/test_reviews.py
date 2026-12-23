@@ -77,6 +77,6 @@ def test_approval_index_failure_is_atomic(client, db, worker, monkeypatch):
 
 def test_frontend_serves(client):
     assert client.get('/').status_code == 200
-    assert 'Incident desk' in client.get('/').text
+    assert '<h1>Incidents</h1>' in client.get('/').text
     assert client.get('/static/app.js').status_code == 200
     assert client.get('/api/v1/config').json()['web_search_enabled'] is False

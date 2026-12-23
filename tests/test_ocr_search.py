@@ -219,6 +219,30 @@ def test_unrelated_history_does_not_block_documentation_search(monkeypatch, scor
     assert bool(state['internal']) is not searched
 
 
+@pytest.mark.parametrize(
+    'logs,score,searched',
+    [
+        ('ERROR CommitFailedException: consumer was kicked out of the group', 0.47, True),
+        ('ERROR CommitFailedException: consumer was kicked out of the group', 0.6, False),
+        ('ERROR redis connection refused', 0.4, False),
+    ],
+)
+def test_runbook_without_known_category_needs_strong_match(monkeypatch, logs, score, searched):
+    import app.ai.workflow as workflow
+
+    monkeypatch.setattr(get_settings(), 'web_search_enabled', True)
+    monkeypatch.setattr(workflow, 'generate', lambda state: sample_report())
+    runbook = [
+        {'score': score, 'chunk_id': 'r', 'document_id': 'd', 'title': 'Runbook', 'excerpt': 'x', 'kind': 'runbook'}
+    ]
+    search = MagicMock(return_value=[])
+    state = build_graph(MagicMock(return_value=runbook), lambda r: None, search).invoke(
+        {'logs': logs, 'allow_external_search': True}
+    )
+    assert search.called is searched
+    assert state['internal'] == runbook
+
+
 def test_documentation_backed_report_is_not_forced_low(monkeypatch):
     import app.ai.workflow as workflow
 

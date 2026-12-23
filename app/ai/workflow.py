@@ -43,7 +43,13 @@ def build_graph(retrieve, save, web_search=None):
             for item in state['internal']
             if item.get('kind') != 'history' or item['score'] >= settings.history_relevance_threshold
         ]
-        sufficient = any(item['score'] >= settings.relevance_threshold for item in internal)
+        # Without a recognised error category, a runbook only counts as a strong match.
+        bar = (
+            settings.relevance_threshold
+            if state['analysis']['technical_terms']
+            else settings.history_relevance_threshold
+        )
+        sufficient = any(item['score'] >= bar for item in internal)
         trace_metadata(evidence_sufficient=sufficient, external_search_allowed=bool(state.get('allow_external_search')))
         return {'internal': internal, 'sufficient': sufficient, 'insufficient': not sufficient}
 
