@@ -9,37 +9,29 @@
     <script src="/static/app.js" defer></script>
   </head>
   <body>
-    <aside class="sidebar">
-      <a class="brand" href="/" aria-label="IncidentAI home"><span class="brand-mark">iA</span> IncidentAI</a>
-      <p class="sidebar-label">INVESTIGATION WORKSPACE</p>
-      <button class="nav-item active" id="workspace-nav">Incident desk</button>
-      <a class="nav-item" href="/docs" target="_blank" rel="noopener">API documentation</a>
-      <div class="sidebar-bottom">
-        <span class="eyebrow">HUMAN IN THE LOOP</span>
-        <p>Evidence first.<br />Decisions stay with you.</p>
-        <span class="small">No automatic remediation.</span>
-      </div>
-    </aside>
     <div class="shell">
       <header>
-        <span>Workspace <span class="separator">/</span> Incident desk</span>
-        <div class="header-actions"><span id="mode" class="badge">Loading mode</span></div>
+        <nav class="topnav">
+          <a class="brand" href="/">IncidentAI</a>
+          <button class="nav-item active" id="workspace-nav">Incidents</button>
+          <a class="nav-item" href="/docs" target="_blank" rel="noopener">API docs</a>
+        </nav>
+        <span id="mode" class="badge">Loading mode</span>
       </header>
       <main>
         <div id="message" class="message" role="status" aria-live="polite" hidden></div>
         <section id="workspace">
           <div class="page-heading">
             <div>
-              <span class="eyebrow">OPERATIONS / INVESTIGATIONS</span>
-              <h1>Incident desk</h1>
-              <p class="muted">Turn scattered signals into a reviewable investigation.</p>
+              <h1>Incidents</h1>
+              <p class="muted">Paste logs, run an investigation, then review the report.</p>
             </div>
             <button id="new-incident" class="primary">New incident</button>
           </div>
           <div class="desk-grid">
             <section class="panel incident-list">
               <div class="panel-heading">
-                <h2>Workspace incidents</h2>
+                <h2>All incidents</h2>
                 <button id="refresh" class="quiet">Refresh</button>
               </div>
               <label class="filter-label"
@@ -60,11 +52,7 @@
             <div class="detail-column">
               <section id="create-panel" class="panel">
                 <div class="panel-heading">
-                  <div>
-                    <span class="eyebrow">CAPTURE</span>
-                    <h2>Create an incident</h2>
-                  </div>
-                  <span class="step-label">Start with the signal</span>
+                  <h2>New incident</h2>
                 </div>
                 <form id="incident-form">
                   <label
@@ -125,7 +113,7 @@
               <section id="incident-detail" class="panel" hidden>
                 <div class="panel-heading">
                   <div>
-                    <span class="eyebrow" id="incident-service"></span>
+                    <span class="service-name" id="incident-service"></span>
                     <h2 id="incident-title"></h2>
                   </div>
                   <div class="incident-actions">
@@ -149,10 +137,7 @@
               </section>
               <section id="report-panel" class="panel" hidden>
                 <div class="panel-heading">
-                  <div>
-                    <span class="eyebrow">INVESTIGATION REPORT</span>
-                    <h2 id="report-title">Building the evidence trail</h2>
-                  </div>
+                  <h2 id="report-title">Building the evidence trail</h2>
                   <span id="investigation-status" class="badge"></span>
                 </div>
                 <div id="status-history" class="timeline"></div>
@@ -182,7 +167,6 @@
           </div>
         </section>
       </main>
-      <footer>IncidentAI <span>Evidence-led investigation. Human-led decisions.</span></footer>
     </div>
   </body>
 </html>
